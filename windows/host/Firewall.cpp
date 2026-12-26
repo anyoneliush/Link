@@ -17,8 +17,10 @@ namespace {
 using Microsoft::WRL::ComPtr;
 
 constexpr wchar_t kLegacyRuleName[] = L"TailRemote";
-constexpr wchar_t kUdpRuleName[] = L"TailRemote (UDP)";
-constexpr wchar_t kTcpRuleName[] = L"TailRemote (TCP)";
+constexpr wchar_t kLegacyUdpRuleName[] = L"TailRemote (UDP)";
+constexpr wchar_t kLegacyTcpRuleName[] = L"TailRemote (TCP)";
+constexpr wchar_t kUdpRuleName[] = L"Link (UDP)";
+constexpr wchar_t kTcpRuleName[] = L"Link (TCP)";
 constexpr long kAllProfiles =
     NET_FW_PROFILE2_DOMAIN | NET_FW_PROFILE2_PRIVATE | NET_FW_PROFILE2_PUBLIC;
 
@@ -211,6 +213,8 @@ bool isOwnedFirewallRuleName(std::wstring_view name) {
     if (name.empty()) return false;
     const std::wstring s(name);
     return _wcsicmp(s.c_str(), kLegacyRuleName) == 0 ||
+           _wcsicmp(s.c_str(), kLegacyUdpRuleName) == 0 ||
+           _wcsicmp(s.c_str(), kLegacyTcpRuleName) == 0 ||
            _wcsicmp(s.c_str(), kUdpRuleName) == 0 ||
            _wcsicmp(s.c_str(), kTcpRuleName) == 0;
 }
@@ -267,7 +271,9 @@ bool ensureFirewallRules(const std::wstring& programPath, std::optional<uint16_t
                     if (SUCCEEDED(var.pdispVal->QueryInterface(IID_PPV_ARGS(&rule))) && rule) {
                         Bstr name;
                         if (SUCCEEDED(rule->get_Name(name.put())) && name && *name) {
-                            if (_wcsicmp(name, kLegacyRuleName) == 0) {
+                            if (_wcsicmp(name, kLegacyRuleName) == 0 ||
+                                _wcsicmp(name, kLegacyUdpRuleName) == 0 ||
+                                _wcsicmp(name, kLegacyTcpRuleName) == 0) {
                                 hasLegacy = true;
                             } else if (_wcsicmp(name, kUdpRuleName) == 0) {
                                 ++udpTotal;
@@ -288,7 +294,11 @@ bool ensureFirewallRules(const std::wstring& programPath, std::optional<uint16_t
         }
     }
 
-    if (hasLegacy) removeRulesByName(rules.Get(), kLegacyRuleName);
+    if (hasLegacy) {
+        removeRulesByName(rules.Get(), kLegacyRuleName);
+        removeRulesByName(rules.Get(), kLegacyUdpRuleName);
+        removeRulesByName(rules.Get(), kLegacyTcpRuleName);
+    }
 
     bool ok = true;
     if (udpTotal != 1 || udpMatches != 1) {
@@ -330,6 +340,8 @@ bool removeFirewallRules() {
     auto rules = openFirewallRules();
     if (!rules) return false;
     removeRulesByName(rules.Get(), kLegacyRuleName);
+    removeRulesByName(rules.Get(), kLegacyUdpRuleName);
+    removeRulesByName(rules.Get(), kLegacyTcpRuleName);
     removeRulesByName(rules.Get(), kUdpRuleName);
     removeRulesByName(rules.Get(), kTcpRuleName);
     return true;

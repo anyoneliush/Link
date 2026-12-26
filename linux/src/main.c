@@ -48,8 +48,8 @@ static void resolve_default_web_dir(char *out, size_t cap) {
     const char *candidates[] = {
         "web",
         "../web",
-        "/usr/share/tailremote/web",
-        "/usr/local/share/tailremote/web",
+        "/usr/share/link/web",
+        "/usr/local/share/link/web",
     };
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
         if (dir_has_index(candidates[i])) {
@@ -62,25 +62,25 @@ static void resolve_default_web_dir(char *out, size_t cap) {
 
 static void print_help(void) {
     printf(
-        "TailRemote %s (Linux / Omarchy native host)\n\n"
+        "Link %s (Linux / Omarchy native host)\n\n"
         "Usage:\n"
-        "  tailremote                         Open the native Wayland Hub UI (or 'up' when headless)\n"
-        "  tailremote start                   Start tailremote-host.service and wait until ready\n"
-        "  tailremote stop                    Stop the running TailRemote host\n"
-        "  tailremote status                  Show host status, URL, displays, and diagnostics\n"
-        "  tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
-        "  tailremote direct off              Disable Direct Network listener\n"
-        "  tailremote direct rotate-token     Generate a new Direct Network access token\n"
-        "  tailremote direct port <N>         Set Direct Network listener port\n"
-        "  tailremote direct status           Show Direct Network status and share URLs\n"
-        "  tailremote direct token            Print the Direct Network access token\n"
-        "  tailremote update [--check]        Check for updates and install if available\n"
-        "  tailremote wake <mac> [--broadcast <ip>]\n"
+        "  lk                           Open the native Wayland Hub UI (or 'up' when headless)\n"
+        "  lk start                     Start link-host.service and wait until ready\n"
+        "  lk stop                      Stop the running Link host\n"
+        "  lk status                    Show host status, URL, displays, and diagnostics\n"
+        "  lk direct on [--port N]      Enable Direct Network (LAN / VPN) listener\n"
+        "  lk direct off                Disable Direct Network listener\n"
+        "  lk direct rotate-token       Generate a new Direct Network access token\n"
+        "  lk direct port <N>           Set Direct Network listener port\n"
+        "  lk direct status             Show Direct Network status and share URLs\n"
+        "  lk direct token              Print the Direct Network access token\n"
+        "  lk update [--check]          Check for updates and install if available\n"
+        "  lk wake <mac> [--broadcast <ip>]\n"
         "                                     Send a Wake-on-LAN packet on the local LAN\n"
-        "  tailremote panel [options]         Open the native Wayland / Omarchy Hub UI\n"
-        "  tailremote up [options]            Run the TailRemote host server in the foreground\n"
-        "  tailremote --version, -v           Print version\n"
-        "  tailremote --help, -h              Show this help\n\n"
+        "  lk panel [options]           Open the native Wayland / Omarchy Hub UI\n"
+        "  lk up [options]              Run the Link host server in the foreground\n"
+        "  lk --version, -v             Print version\n"
+        "  lk --help, -h                Show this help\n\n"
         "Options for 'panel':\n"
         "  --port <N>                         Local host HTTP port to query (default: 7442)\n"
         "  --theme <colors.toml>              Override Omarchy theme palette file\n"
@@ -92,8 +92,7 @@ static void print_help(void) {
         "  --headless                         Create a headless Hyprland output if no display exists\n"
         "  --direct                           Ephemeral single-listener Direct mode (0.0.0.0)\n"
         "  --token <TOKEN>                    Custom token for --direct mode\n"
-        "  --allow-local                      Allow WebRTC offers from 127.0.0.1 (testing)\n\n"
-        "Troubleshooting & agent guide: https://tailremote.com/SKILL.md\n",
+        "  --allow-local                      Allow WebRTC offers from 127.0.0.1 (testing)\n",
         TAILREMOTE_VERSION);
 }
 
@@ -301,7 +300,7 @@ static void print_local_diagnostics(void) {
     const char *portal_state = tr_diag_probe_portal();
     printf("Subsystems: pipewire=%s, portal=%s, wl-clipboard=%s\n",
            pw_state, portal_state, has_wl_clip ? "ok" : "missing");
-    printf("Logs:       journalctl --user -u tailremote-host.service -n 50 --no-pager\n");
+    printf("Logs:       journalctl --user -u link-host.service -n 50 --no-pager\n");
 }
 
 static void append_meta(char *buf, size_t cap, size_t *len, const char *part) {
@@ -342,11 +341,11 @@ static int cmd_status(int argc, char **argv) {
     status_query_err_t qerr = STATUS_Q_OK;
     tr_jv_t *root = query_local_status(port, &qerr);
 
-    printf("TailRemote %s (%s)\n", TAILREMOTE_VERSION, detect_platform_tag(root));
+    printf("Link %s (%s)\n", TAILREMOTE_VERSION, detect_platform_tag(root));
 
     if (!root) {
         if (qerr == STATUS_Q_NOT_RUNNING) {
-            printf("Status:     Not running (start with: systemctl --user start tailremote-host.service)\n");
+            printf("Status:     Not running (start with: systemctl --user start link-host.service)\n");
         } else if (qerr == STATUS_Q_TIMEOUT) {
             printf("Status:     Unresponsive (timed out querying 127.0.0.1:%u/api/status)\n", (unsigned)port);
         } else {
@@ -520,7 +519,7 @@ static int cmd_up(int argc, char **argv) {
 
     tr_host_t *host = tr_host_create(&cfg);
     if (!host) {
-        fprintf(stderr, "Failed to initialize TailRemote host\n");
+        fprintf(stderr, "Failed to initialize Link host\n");
         return 1;
     }
     if (tr_host_start(host) != 0) {
@@ -529,7 +528,7 @@ static int cmd_up(int argc, char **argv) {
         return 1;
     }
 
-    printf("TailRemote %s running\n", TAILREMOTE_VERSION);
+    printf("Link %s running\n", TAILREMOTE_VERSION);
     printf("  Local HTTP: http://%s:%u\n",
            cfg.direct_mode ? "0.0.0.0" : "127.0.0.1",
            (unsigned)tr_host_http_port(host));
@@ -545,7 +544,7 @@ static int cmd_up(int argc, char **argv) {
         nanosleep(&ts, NULL);
     }
 
-    printf("\nShutting down TailRemote...\n");
+    printf("\nShutting down Link...\n");
     tr_host_destroy(host);
     return 0;
 }
@@ -629,7 +628,7 @@ int main(int argc, char **argv) {
         return cmd_up(0, NULL);
     }
     if (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-v") == 0) {
-        printf("tailremote %s (%s)\n", TAILREMOTE_VERSION, detect_platform_tag(NULL));
+        printf("lk %s (%s)\n", TAILREMOTE_VERSION, detect_platform_tag(NULL));
         return 0;
     }
     if (strcmp(argv[1], "help") == 0 || strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {

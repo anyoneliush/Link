@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import Link
 
 final class DirectBonjourTests: XCTestCase {
     func testTXTRecordContractContainsExactFieldsAndNoSecrets() {
@@ -21,7 +21,7 @@ final class DirectBonjourTests: XCTestCase {
     }
 
     func testLiveBonjourPublishResolveAndStop() throws {
-        let serviceName = "TailRemoteTest-\(ProcessInfo.processInfo.processIdentifier)"
+        let serviceName = "LinkTest-\(ProcessInfo.processInfo.processIdentifier)"
         let advertiser = DirectNetworkAdvertiser()
         XCTAssertFalse(advertiser.isAdvertising)
 
@@ -47,7 +47,7 @@ final class DirectBonjourTests: XCTestCase {
 
         let exp = expectation(description: "bonjour resolve")
         let resolver = Resolver(exp)
-        let probe = NetService(domain: "local.", type: "_tailremote._tcp.", name: serviceName)
+        let probe = NetService(domain: "local.", type: "_link._tcp.", name: serviceName)
         probe.delegate = resolver
         probe.schedule(in: .main, forMode: .common)
         probe.resolve(withTimeout: 5.0)

@@ -20,7 +20,7 @@ namespace {
 
 bool httpDownloadToFile(const std::wstring& url, const std::wstring& dest, std::string& error,
                         const std::function<void(uint64_t, uint64_t)>& onProgress = nullptr) {
-    return tv::http::downloadFile(url, dest, error, L"TailRemote-Updater/1.0",
+    return tv::http::downloadFile(url, dest, error, L"Link-Updater/1.0",
                                   512ULL * 1024ULL * 1024ULL, 10000, 15000, onProgress);
 }
 
@@ -57,7 +57,7 @@ bool verifyPortablePayloadDirectory(const std::wstring& rootDir,
     if (rootDir.empty() || fs::isPathOrAncestorReparsePoint(rootDir) || fs::hasReparsePointInTree(rootDir)) {
         return false;
     }
-    const auto hostExe = fs::join(rootDir, L"TailRemote.exe");
+    const auto hostExe = fs::join(rootDir, L"Link.exe");
     if (!fs::isRegularFile(hostExe) || fs::isReparsePoint(hostExe)) return false;
 
     bool allValid = true;
@@ -78,7 +78,7 @@ bool verifyPortablePayloadDirectory(const std::wstring& rootDir,
 }
 
 std::wstring createUpdateStagingDir() {
-    return fs::createProtectedStagingDir(L"TailRemoteUpdate", false);
+    return fs::createProtectedStagingDir(L"LinkUpdate", false);
 }
 
 bool extractZipWithTar(const std::wstring& zipPath, const std::wstring& destDir, std::string& error) {
@@ -111,12 +111,12 @@ bool extractZipWithTar(const std::wstring& zipPath, const std::wstring& destDir,
 }
 
 std::wstring locateExtractedRoot(const std::wstring& stageDir) {
-    if (fs::exists(fs::join(stageDir, L"TailRemote.exe"))) return stageDir;
-    auto nested = fs::join(stageDir, L"TailRemote");
-    if (fs::exists(fs::join(nested, L"TailRemote.exe"))) return nested;
+    if (fs::exists(fs::join(stageDir, L"Link.exe"))) return stageDir;
+    auto nested = fs::join(stageDir, L"Link");
+    if (fs::exists(fs::join(nested, L"Link.exe"))) return nested;
     std::wstring found;
     fs::forEachDirEntry(stageDir, [&](const fs::DirEntry& entry) {
-        if (entry.isDirectory() && fs::exists(fs::join(entry.path, L"TailRemote.exe"))) {
+        if (entry.isDirectory() && fs::exists(fs::join(entry.path, L"Link.exe"))) {
             found = entry.path;
             return false;
         }
@@ -145,7 +145,9 @@ void waitForTargetDirProcesses(const std::wstring& targetDir, DWORD timeoutMs) {
             if (Process32FirstW(snap, &pe)) {
                 do {
                     if (pe.th32ProcessID == selfPid) continue;
-                    if (_wcsicmp(pe.szExeFile, L"TailRemote.exe") != 0 &&
+                    if (_wcsicmp(pe.szExeFile, L"Link.exe") != 0 &&
+                        _wcsicmp(pe.szExeFile, L"lk.exe") != 0 &&
+                        _wcsicmp(pe.szExeFile, L"TailRemote.exe") != 0 &&
                         _wcsicmp(pe.szExeFile, L"TailRemote.Panel.exe") != 0)
                         continue;
                     HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
@@ -457,8 +459,8 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
         return res;
     }
     const std::wstring filename = info.isSetup
-        ? (L"TailRemote-" + i18n::toWide(info.version) + L"-setup.exe")
-        : (L"TailRemote-" + i18n::toWide(info.version) + L"-portable.zip");
+        ? (L"Link-" + i18n::toWide(info.version) + L"-setup.exe")
+        : (L"Link-" + i18n::toWide(info.version) + L"-portable.zip");
     const auto downloadPath = fs::join(updateDir, filename);
 
     if (onStage) onStage(ApplyStage::Downloading);
@@ -559,7 +561,7 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
     const auto sourceRoot = locateExtractedRoot(stageDir);
     if (sourceRoot.empty()) {
         fs::removeAll(updateDir);
-        res.error = "Extracted archive does not contain TailRemote.exe";
+        res.error = "Extracted archive does not contain Link.exe";
         return res;
     }
     if (!verifyPortablePayloadDirectory(sourceRoot, requireSignature, installedSelf)) {
@@ -570,8 +572,8 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
 
     if (onStage) onStage(ApplyStage::Installing);
     const auto targetDir = detail::selfExecutableDir();
-    const auto hostExe = fs::join(targetDir, L"TailRemote.exe");
-    const auto helperExe = fs::join(updateDir, L"TailRemote-updater.exe");
+    const auto hostExe = fs::join(targetDir, L"Link.exe");
+    const auto helperExe = fs::join(updateDir, L"Link-updater.exe");
     if (!fs::copyFileNoReparse(hostExe, helperExe)) {
         fs::removeAll(updateDir);
         res.error = "Could not prepare update helper";
@@ -619,7 +621,7 @@ int runApplyUpdate(const std::vector<std::wstring>& args) {
         return 1;
     }
 
-    // Ask running TailRemoteHost tray window to close gracefully
+    // Ask running host tray window to close gracefully.
     if (HWND hostWnd = FindWindowW(L"TailRemoteHost", nullptr)) {
         PostMessageW(hostWnd, WM_CLOSE, 0, 0);
     }
@@ -640,17 +642,22 @@ int runApplyUpdate(const std::vector<std::wstring>& args) {
     if (ok) {
         ok = copyDirectoryWithRetry(sourceDir, targetDir, hardenForService);
     }
-    if (ok) ensureFirewallRules(fs::join(targetDir, L"TailRemote.exe"));
+    if (ok) {
+        for (const wchar_t* legacyName : {L"TailRemote.exe", L"tailremote.com", L"TailRemote.Panel.exe"}) {
+            fs::removePath(fs::join(targetDir, legacyName));
+        }
+        ensureFirewallRules(fs::join(targetDir, L"Link.exe"));
+    }
 
     if (serviceWasRunning) {
         startTailRemoteService();
         if (relaunchPanel) {
-            auto hostExe = fs::join(targetDir, L"TailRemote.exe");
+            auto hostExe = fs::join(targetDir, L"Link.exe");
             if (fs::exists(hostExe))
                 ShellExecuteW(nullptr, L"open", hostExe.c_str(), L"--panel", targetDir.c_str(), SW_SHOWNORMAL);
         }
     } else {
-        auto hostExe = fs::join(targetDir, L"TailRemote.exe");
+        auto hostExe = fs::join(targetDir, L"Link.exe");
         if (fs::exists(hostExe)) {
             ShellExecuteW(nullptr, L"open", hostExe.c_str(), relaunchPanel ? nullptr : L"--tray",
                           targetDir.c_str(), SW_SHOWNORMAL);

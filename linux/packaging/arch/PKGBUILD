@@ -1,7 +1,7 @@
-pkgname=tailremote
+pkgname=link
 pkgver=2.4.0
 pkgrel=1
-pkgdesc="Pure-C11 remote desktop host for Hyprland, Omarchy & Wayland over LAN or VPN"
+pkgdesc="Link remote desktop host for Hyprland, Omarchy & Wayland over LAN or VPN"
 arch=('x86_64' 'aarch64')
 url="https://github.com/LewisOrton/tailremote"
 license=('AGPL-3.0-only')
@@ -14,11 +14,11 @@ optdepends=(
     'waybar: Omarchy status bar module'
     'x264: software H.264 encoder fallback'
 )
-install=tailremote.install
+install=link.install
 options=('!debug')
 
 build() {
-    local root="${TAILREMOTE_SRC_DIR:-${startdir}/../../..}"
+    local root="${LINK_SRC_DIR:-${TAILREMOTE_SRC_DIR:-${startdir}/../../..}}"
     CFLAGS="${CFLAGS//-fexceptions/}"
     CFLAGS="${CFLAGS//-fno-omit-frame-pointer/}"
     CXXFLAGS="${CXXFLAGS//-fexceptions/}"
@@ -26,7 +26,7 @@ build() {
     export CFLAGS CXXFLAGS
     cmake -S "${root}/linux" -B "${srcdir}/build" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
-        -DTAILREMOTE_VERSION="${pkgver}"
+        -DLINK_VERSION="${pkgver}"
     cmake --build "${srcdir}/build"
 }
 
@@ -35,22 +35,23 @@ check() {
 }
 
 package() {
-    local root="${TAILREMOTE_SRC_DIR:-${startdir}/../../..}"
-    install -Dm755 "${srcdir}/build/tailremote" "${pkgdir}/usr/bin/tailremote"
+    local root="${LINK_SRC_DIR:-${TAILREMOTE_SRC_DIR:-${startdir}/../../..}}"
+    install -Dm755 "${srcdir}/build/link-host" "${pkgdir}/usr/bin/link-host"
+    ln -s link-host "${pkgdir}/usr/bin/lk"
     strip --strip-all -R .comment -R .note.gnu.gold-version -R .note.ABI-tag \
-        "${pkgdir}/usr/bin/tailremote"
-    install -Dm644 "${root}/linux/packaging/tailremote-host.service" \
-        "${pkgdir}/usr/lib/systemd/user/tailremote-host.service"
-    install -Dm755 "${root}/linux/packaging/waybar-tailremote.sh" \
-        "${pkgdir}/usr/share/tailremote/waybar-tailremote.sh"
-    install -Dm644 "${root}/linux/packaging/tailremote.desktop" \
-        "${pkgdir}/usr/share/applications/tailremote.desktop"
-    install -dm755 "${pkgdir}/usr/share/tailremote/web"
-    cp -a "${root}/web/." "${pkgdir}/usr/share/tailremote/web/"
-    python3 "${root}/scripts/minify-web.py" "${pkgdir}/usr/share/tailremote/web"
+        "${pkgdir}/usr/bin/link-host"
+    install -Dm644 "${root}/linux/packaging/link-host.service" \
+        "${pkgdir}/usr/lib/systemd/user/link-host.service"
+    install -Dm755 "${root}/linux/packaging/waybar-link.sh" \
+        "${pkgdir}/usr/share/link/waybar-link.sh"
+    install -Dm644 "${root}/linux/packaging/link.desktop" \
+        "${pkgdir}/usr/share/applications/link.desktop"
+    install -dm755 "${pkgdir}/usr/share/link/web"
+    cp -a "${root}/web/." "${pkgdir}/usr/share/link/web/"
+    python3 "${root}/scripts/minify-web.py" "${pkgdir}/usr/share/link/web"
     install -dm755 "${pkgdir}/usr/share/icons/hicolor/scalable/apps"
-    ln -s /usr/share/tailremote/web/icon.svg \
-        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/tailremote.svg"
+    ln -s /usr/share/link/web/icon.svg \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/link.svg"
     install -dm755 "${pkgdir}/usr/share/licenses/${pkgname}"
     ln -sf /usr/share/licenses/spdx/AGPL-3.0-only.txt \
         "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"

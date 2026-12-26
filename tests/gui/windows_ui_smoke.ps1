@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ExePath = (Join-Path $env:LOCALAPPDATA 'TailRemoteBuild\build-x64\Release\TailRemote.exe'),
+    [string]$ExePath = (Join-Path $env:LOCALAPPDATA 'LinkBuild\build-x64\Release\Link.exe'),
     [int]$Seed = 133742,
     [int]$FuzzActions = 220,
     [int]$LeakCycles = 20,
@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path -LiteralPath $ExePath)) {
-    throw "Release TailRemote.exe not found at: $ExePath"
+    throw "Release Link.exe not found at: $ExePath"
 }
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 
@@ -609,7 +609,7 @@ function Start-IsolatedPanel {
     try {
         $hwnd = Wait-Until -Label 'TailRemote.NativePanel window' -TimeoutMs 5000 -Condition {
             if ($proc.HasExited) {
-                throw "TailRemote.exe exited prematurely during startup (exit code 0x$($proc.ExitCode.ToString('X8')))"
+                throw "Link.exe exited prematurely during startup (exit code 0x$($proc.ExitCode.ToString('X8')))"
             }
             $h = [WinGuiHarness]::FindWindowForPid($proc.Id, 'TailRemote.NativePanel')
             if ($h -ne [IntPtr]::Zero -and [WinGuiHarness]::IsWindowVisible($h)) { return $h }
@@ -640,12 +640,12 @@ function Close-IsolatedPanel {
         if (-not $proc.WaitForExit(4000)) {
             $proc.Kill()
             $proc.WaitForExit(2000) | Out-Null
-            throw "TailRemote.exe did not exit cleanly within 4s"
+            throw "Link.exe did not exit cleanly within 4s"
         }
     }
     $code = $proc.ExitCode
     if ($code -ne 0) {
-        throw "TailRemote.exe exited with non-zero code: $code (0x$($code.ToString('X8')))"
+        throw "Link.exe exited with non-zero code: $code (0x$($code.ToString('X8')))"
     }
 }
 
@@ -669,8 +669,8 @@ try {
         throw "Expected PerMonitorV2 DPI awareness on TailRemote.NativePanel"
     }
     $rootAid = $uia.GetRootAutomationId($hwnd)
-    if ($rootAid -ne 'TailRemotePanel') {
-        throw "Expected UIA root AutomationId 'TailRemotePanel', got '$rootAid'"
+    if ($rootAid -ne 'LinkPanel') {
+        throw "Expected UIA root AutomationId 'LinkPanel', got '$rootAid'"
     }
 
     $snap = Wait-Until -Label 'UIA controls ready' -TimeoutMs 5000 -Condition {
@@ -717,7 +717,7 @@ try {
     $dupPsi.EnvironmentVariables['TAILREMOTE_PANEL_PORT'] = "$($server.Port)"
     $dupProc = [System.Diagnostics.Process]::Start($dupPsi)
     if (-not $dupProc) {
-        throw "Failed to launch duplicate TailRemote.exe --panel"
+        throw "Failed to launch duplicate Link.exe --panel"
     }
     try {
         if (-not $dupProc.WaitForExit(3000)) {

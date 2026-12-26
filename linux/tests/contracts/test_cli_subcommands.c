@@ -286,9 +286,9 @@ static void *http_stub_thread(void *arg) {
 static void test_help_and_unknown(const char *bin) {
     cmd_result_t r;
     static const char *const k_help_tokens[] = {
-        "tailremote start", "tailremote stop", "tailremote status",
-        "tailremote direct on", "tailremote direct off", "tailremote direct rotate-token",
-        "tailremote update", "tailremote wake", "tailremote panel", "tailremote up", "SKILL.md"
+        "lk start", "lk stop", "lk status",
+        "lk direct on", "lk direct off", "lk direct rotate-token",
+        "lk update", "lk wake", "lk panel", "lk up"
     };
     const char *a_help1[] = { "--help", NULL };
     run_cli(bin, a_help1, NULL, &r);
@@ -344,7 +344,7 @@ static void test_direct_offline(const char *bin, const char *settings_path, cons
     const char *a_on[] = { "direct", "on", "--port", "7544", NULL };
     run_cli(bin, a_on, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Direct:   enabled (port 7544; starts on next `tailremote start`)") != NULL);
+    CHECK(strstr(r.out, "Direct:   enabled (port 7544; starts on next `lk start`)") != NULL);
 
     char tok1[65] = {0};
     assert_settings_0600(settings_path, true, 7544, tok1);
@@ -485,7 +485,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
     const char *a_stop[] = { "stop", NULL };
     run_cli(bin, a_stop, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Stopped TailRemote.") != NULL);
+    CHECK(strstr(r.out, "Stopped Link.") != NULL);
 
     int wst = 0;
     CHECK(waitpid(pid, &wst, 0) == pid);
@@ -495,7 +495,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
 
     run_cli(bin, a_stop, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "TailRemote is not running.") != NULL);
+    CHECK(strstr(r.out, "Link is not running.") != NULL);
 
     char spoof_script[320];
     snprintf(spoof_script, sizeof(spoof_script), "%s/up", g_clean.tmpdir);
@@ -511,7 +511,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
         if (chdir(g_clean.tmpdir) != 0) _exit(127);
         int dn = open("/dev/null", O_WRONLY);
         if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); close(dn); }
-        char *const sargv[] = { "tailremote", "up", "--port", host_port_s, NULL };
+        char *const sargv[] = { "link-host", "up", "--port", host_port_s, NULL };
         execv("/bin/sh", sargv);
         _exit(127);
     }
@@ -520,7 +520,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
     nap_ms(50);
     run_cli(bin, a_stop, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "TailRemote is not running.") != NULL);
+    CHECK(strstr(r.out, "Link is not running.") != NULL);
     CHECK(kill(spoof, 0) == 0);
     close(hold_pipe[1]);
     CHECK(waitpid(spoof, &wst, 0) == spoof);
@@ -551,7 +551,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
         const char *env_def[] = { env_settings, "TAILREMOTE_HOST_PORT", env_path, NULL };
         run_cli(bin, a_stop, env_def, &r);
         CHECK(r.exit_code == 0);
-        CHECK(strstr(r.out, "Stopped TailRemote.") != NULL);
+        CHECK(strstr(r.out, "Stopped Link.") != NULL);
         CHECK(waitpid(noarg, &wst, 0) == noarg);
         g_clean.child_pid = 0;
         CHECK(WIFEXITED(wst) && WEXITSTATUS(wst) == 0);
@@ -615,7 +615,7 @@ static void test_start_stop_systemd(const char *bin, const char *settings_path,
     cmd_result_t r;
     const char *a_shelp[] = { "start", "--help", NULL };
     run_cli(bin, a_shelp, env, &r);
-    CHECK(r.exit_code == 0 && strstr(r.out, "Usage: tailremote start\n") != NULL);
+    CHECK(r.exit_code == 0 && strstr(r.out, "Usage: lk start\n") != NULL);
     const char *a_sport[] = { "start", "--port", "7555", NULL };
     run_cli(bin, a_sport, env, &r);
     CHECK(r.exit_code == 1 && strstr(r.err, "Unknown option: --port") != NULL);
@@ -624,14 +624,14 @@ static void test_start_stop_systemd(const char *bin, const char *settings_path,
     CHECK(r.exit_code == 1 && strstr(r.err, "Unknown option: --headless") != NULL);
     const char *a_start[] = { "start", NULL };
     run_cli(bin, a_start, env, &r);
-    CHECK(r.exit_code == 0 && strstr(r.out, "Status:     Running") != NULL && strstr(r.out, "URL:") != NULL);
+    CHECK(r.exit_code == 0 && strstr(r.out, "Status:     Running") != NULL && strstr(r.out, "Direct:") != NULL);
     run_cli(bin, a_start, env, &r);
     CHECK(r.exit_code == 0 && strstr(r.out, "Status:     Running") != NULL);
 
     const char *a_stop[] = { "stop", NULL };
     run_cli(bin, a_stop, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Stopped TailRemote.") != NULL);
+    CHECK(strstr(r.out, "Stopped Link.") != NULL);
     CHECK(!tcp_port_open(host_port));
 
     FILE *lf = fopen(sd_log, "r");
@@ -640,8 +640,8 @@ static void test_start_stop_systemd(const char *bin, const char *settings_path,
     size_t ln = fread(log_buf, 1, sizeof(log_buf) - 1, lf);
     fclose(lf);
     log_buf[ln] = '\0';
-    CHECK(strstr(log_buf, "--user start tailremote-host.service") != NULL);
-    CHECK(strstr(log_buf, "--user stop tailremote-host.service") != NULL);
+    CHECK(strstr(log_buf, "--user start link-host.service") != NULL);
+    CHECK(strstr(log_buf, "--user stop link-host.service") != NULL);
 }
 
 static void test_wake_validation(const char *bin, const char *path_nosd) {
@@ -654,7 +654,7 @@ static void test_wake_validation(const char *bin, const char *path_nosd) {
     const char *a_help[] = { "wake", "--help", NULL };
     run_cli(bin, a_help, env, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Usage: tailremote wake") != NULL);
+    CHECK(strstr(r.out, "Usage: lk wake") != NULL);
 
     const char *bad_cases[][5] = {
         { "wake", NULL, NULL, NULL, NULL },
@@ -681,7 +681,7 @@ static void test_update_check(const char *bin, const char *path_nosd) {
     const char *a_help[] = { "update", "--help", NULL };
     run_cli(bin, a_help, NULL, &r);
     CHECK(r.exit_code == 0);
-    CHECK(strstr(r.out, "Usage: tailremote update") != NULL);
+    CHECK(strstr(r.out, "Usage: lk update") != NULL);
 
     const char *a_bad[] = { "update", "--bogus", NULL };
     run_cli(bin, a_bad, NULL, &r);

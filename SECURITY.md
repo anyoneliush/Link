@@ -2,11 +2,12 @@
 
 ## Security Model
 
-This fork is a **Direct-only** remote desktop host. Tailscale integration (install detection, CLI execution, Serve HTTPS, tailnet identity lookup, peer discovery, relayed wake, and Tailscale-specific peer filtering) has been removed.
+**Link** is a Direct-only fork of TailRemote. Tailscale integration (install detection, CLI execution, Serve HTTPS, tailnet identity lookup, peer discovery, relayed wake, and Tailscale-specific peer filtering) has been removed.
 
 - **Transport**: the web UI, authentication, signaling, and file-transfer control requests are served over **plain HTTP** on the Direct Network listener (default `0.0.0.0:7444`). Media uses WebRTC DTLS/SRTP, but signaling is not protected against an active on-path attacker. Use Direct Network only on a trusted LAN or inside an encrypted overlay such as WireGuard, ZeroTier, EasyTier, Headscale, or NetBird. Never port-forward the Direct listener to the public internet.
 - **Authentication**: a host-generated short access code (six Crockford characters, 30 bits from the system CSPRNG) bootstraps an HttpOnly session cookie. The token is transmitted in the bootstrap URL and is only as private as the HTTP transport. Rotate the token after exposing a share URL or when changing networks. Per-source-IP backoff is an in-memory abuse control, not a substitute for network isolation.
-- **Network boundary**: the Direct listener binds all IPv4 interfaces. Use a host firewall, an encrypted overlay, or `tailremote direct off` to restrict reachability. The loopback management API on `127.0.0.1:17581` requires a per-launch local key; it is not reachable from remote hosts.
+- **Network boundary**: the Direct listener binds all IPv4 interfaces. Use a host firewall, an encrypted overlay, or `lk direct off` to restrict reachability. The loopback management API on `127.0.0.1:17581` requires a per-launch local key (`X-Link-Local`); it is not reachable from remote hosts.
+- **Local discovery (`lk discover`)**: Bonjour/mDNS on `_link._tcp` advertises the device name, OS, a reachable address, and the Direct port on the local network. It deliberately does not advertise the access token. The CLI also queries the legacy `_tailremote._tcp` type during migration.
 - **Authorized viewers**: anyone who can reach the host and possesses the current Direct token can view and control it. There is no secondary account approval, peer-name verification, or tailnet ACL. Treat the access URL as a password.
 - **Privileged input (Remote Unlock)**: optional on macOS and Windows. It is separate from the Direct transport and is not enabled by default. Keep OS signature/notarization and installer integrity controls in place when using it.
 
@@ -19,7 +20,7 @@ This fork is a **Direct-only** remote desktop host. Tailscale integration (insta
 
 ## Privacy and External Requests
 
-No telemetry or analytics SDK is included. The host checks `https://updates.tailremote.com/latest.json` periodically and downloads update artifacts from its manifest, verifying the configured hash and platform code signature where available. Non-English web UI language packs may be fetched on demand from `https://dl.tailremote.com` and cached locally, exposing the normal request metadata (IP address, user agent, and origin) to that CDN. Media and input are exchanged directly between the viewer browser and the host over the selected LAN or overlay.
+No telemetry or analytics SDK is included. The host retains the upstream update-check endpoint `https://updates.tailremote.com/latest.json`, verifying any downloaded artifact against its manifest hash and platform signature where available; self-built/ad-hoc Link builds are not intended to auto-update from upstream releases. Non-English web UI language packs may be fetched on demand from `https://dl.tailremote.com` and cached locally, exposing the normal request metadata (IP address, user agent, and origin) to that CDN. Media and input are exchanged directly between the viewer browser and the host over the selected LAN or overlay. `lk discover` sends standard mDNS queries on the local network only.
 
 ## Supported Versions
 

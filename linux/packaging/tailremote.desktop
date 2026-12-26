@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=TailRemote
-Comment=Native Wayland remote desktop over LAN or VPN
-Exec=/usr/bin/tailremote panel
-Icon=tailremote
-StartupWMClass=tailremote
-Terminal=false
-Categories=Network;RemoteAccess;

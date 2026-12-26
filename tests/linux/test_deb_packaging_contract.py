@@ -45,14 +45,14 @@ def _parse_control(control_text: str) -> dict[str, str]:
 
 class DebPackagingContractTest(unittest.TestCase):
     def _build_control_fields(self, arch: str) -> dict[str, str]:
-        with tempfile.TemporaryDirectory(prefix=f"tailremote-deb-{arch}-") as tmp:
+        with tempfile.TemporaryDirectory(prefix=f"link-deb-{arch}-") as tmp:
             root = Path(tmp)
             stub_bin = root / "stub-bin"
             out_dir = root / "out"
             stub_bin.mkdir()
             out_dir.mkdir()
 
-            dummy_bin = root / "tailremote"
+            dummy_bin = root / "link-host"
             dummy_bin.write_bytes(b"\x7fELFdummy")
             dummy_bin.chmod(0o755)
 
@@ -133,7 +133,7 @@ class DebPackagingContractTest(unittest.TestCase):
                 f"build-deb.sh failed for {arch}:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
             )
 
-            deb_path = out_dir / f"tailremote_2.5.0_{arch}.deb"
+            deb_path = out_dir / f"link_2.5.0_{arch}.deb"
             self.assertTrue(deb_path.is_file(), f"Expected .deb at {deb_path}")
 
             if has_dpkg_deb:
@@ -167,6 +167,36 @@ class DebPackagingContractTest(unittest.TestCase):
                     self.assertIn("intel-media-va-driver", recommends_items)
                 else:
                     self.assertNotIn("intel-media-va-driver", recommends_items)
+
+    def test_link_package_identity(self) -> None:
+        for arch in ("amd64", "arm64"):
+            with self.subTest(arch=arch):
+                fields = self._build_control_fields(arch)
+                self.assertEqual(fields.get("Package"), "link")
+                self.assertTrue(fields.get("Description", "").startswith("Link native Wayland"))
+                self.assertNotIn("tailscale", fields.get("Suggests", "").lower())
+                self.assertNotIn("tailremote", fields.get("Description", "").lower())
+
+    def test_link_installed_names_and_artifacts(self) -> None:
+        build = BUILD_DEB_SH.read_text(encoding="utf-8")
+        pkgbuild = (
+            REPO_ROOT / "linux" / "packaging" / "arch" / "PKGBUILD"
+        ).read_text(encoding="utf-8")
+        self.assertIn('ln -s link-host "${STAGE_DIR}/usr/bin/lk"', build)
+        self.assertIn('DEB_PATH="${OUT_DIR}/link_${VERSION}_${ARCH}.deb"', build)
+        self.assertIn("pkgname=link", pkgbuild)
+        self.assertIn('ln -s link-host "${pkgdir}/usr/bin/lk"', pkgbuild)
+        self.assertIn('-DLINK_VERSION="${pkgver}"', pkgbuild)
+        for legacy in (
+            "tailremote-host.service",
+            "tailremote.desktop",
+            "waybar-tailremote.sh",
+            "/usr/bin/tailremote",
+            "tailremote_${VERSION}",
+            "tailremote.install",
+        ):
+            self.assertNotIn(legacy, build)
+            self.assertNotIn(legacy, pkgbuild)
 
 
 if __name__ == "__main__":

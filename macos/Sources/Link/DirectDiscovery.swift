@@ -1,0 +1,141 @@
+import Foundation
+
+struct DiscoveredLinkHost: Equatable, Sendable {
+    let name: String
+    let hosts: [String]
+    let port: Int
+    let os: String
+    let serviceType: String
+    let advertisedURL: String?
+
+    var host: String { hosts.first ?? "" }
+    var displayURL: String {
+        advertisedURL ?? "http://\(host):\(port)/"
+    }
+}
+
+/// Synchronous Bonjour browse/resolve used by the `lk discover` and `lk connect` commands.
+/// Both the new `_link._tcp` type and the pre-rename `_tailremote._tcp` type are queried
+/// so existing installations remain discoverable during migration.
+final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDelegate, @unchecked Sendable {
+    private let newServiceType = "_link._tcp."
+    private let legacyServiceType = "_tailremote._tcp."
+    private let browserDomain = "local."
+    private var browsers: [NetServiceBrowser] = []
+    private var resolving: [NetService] = []
+    private var finishedTypes: Set<String> = []
+    private var results: [DiscoveredLinkHost] = []
+    private var labels: [ObjectIdentifier: String] = [:]
+    private var timeout: TimeInterval = 2.5
+
+    static func discover(timeout: TimeInterval = 2.5) -> [DiscoveredLinkHost] {
+        let browser = DirectHostBrowser()
+        browser.timeout = max(0.2, timeout)
+        return browser.run()
+    }
+
+    private func run() -> [DiscoveredLinkHost] {
+        let types = [newServiceType, legacyServiceType]
+        for type in types {
+            let browser = NetServiceBrowser()
+            browser.delegate = self
+            browsers.append(browser)
+            browser.searchForServices(ofType: type, inDomain: browserDomain)
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let allSearchesDone = finishedTypes.count == types.count && resolving.isEmpty
+            if allSearchesDone && !results.isEmpty { break }
+            let slice = min(deadline, Date().addingTimeInterval(0.05))
+            RunLoop.current.run(mode: .default, before: slice)
+        }
+        for browser in browsers { browser.stop() }
+        for service in resolving { service.stop() }
+        var unique: [String: DiscoveredLinkHost] = [:]
+        for item in results {
+            let key = "\(item.name.lowercased())|\(item.host.lowercased())|\(item.port)"
+            if unique[key] == nil { unique[key] = item }
+        }
+        return unique.values.sorted {
+            if $0.name.localizedCaseInsensitiveCompare($1.name) != .orderedSame {
+                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+            return "\($0.host):\($0.port)" < "\($1.host):\($1.port)"
+        }
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+        let type = service.type.hasSuffix(".") ? service.type : service.type + "."
+        labels[ObjectIdentifier(service)] = type
+        resolving.append(service)
+        service.delegate = self
+        service.resolve(withTimeout: max(0.3, timeout))
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
+        // A failed type must not hold discovery open for the whole timeout.
+        if let idx = browsers.firstIndex(where: { $0 === browser }) {
+            let type = idx == 0 ? newServiceType : legacyServiceType
+            finishedTypes.insert(type)
+        }
+    }
+
+    func netServiceBrowserDidStopSearch(_ browser: NetServiceBrowser) {
+        if let idx = browsers.firstIndex(where: { $0 === browser }) {
+            finishedTypes.insert(idx == 0 ? newServiceType : legacyServiceType)
+        }
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        let rawTXT = sender.txtRecordData().flatMap { NetService.dictionary(fromTXTRecord: $0) } ?? [:]
+        let txt = rawTXT.mapValues { String(decoding: $0, as: UTF8.self) }
+        let serviceType = labels[ObjectIdentifier(sender)] ?? sender.type
+        var candidates: [String] = []
+        let txtHost = (txt["host"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !txtHost.isEmpty { candidates.append(txtHost) }
+        for address in resolvedAddresses(sender.addresses ?? []) where !candidates.contains(address) {
+            candidates.append(address)
+        }
+        if candidates.isEmpty, let hostName = sender.hostName, !hostName.isEmpty {
+            candidates.append(hostName.trimmingCharacters(in: CharacterSet(charactersIn: ".")))
+        }
+        let port = sender.port > 0 ? sender.port : Int(txt["port"] ?? "") ?? Int(DirectNetworkConfig.defaultPort)
+        guard !candidates.isEmpty, port > 0 else { removeResolving(sender); return }
+        let name = (txt["name"] ?? sender.name).trimmingCharacters(in: .whitespacesAndNewlines)
+        let advertised = txt["url"].flatMap { $0.isEmpty ? nil : $0 }
+        let result = DiscoveredLinkHost(
+            name: name.isEmpty ? candidates[0] : name,
+            hosts: candidates,
+            port: port,
+            os: txt["os"] ?? "",
+            serviceType: serviceType,
+            advertisedURL: advertised
+        )
+        if !results.contains(result) { results.append(result) }
+        removeResolving(sender)
+    }
+
+    func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
+        removeResolving(sender)
+    }
+
+    private func removeResolving(_ service: NetService) {
+        resolving.removeAll { $0 === service }
+        labels.removeValue(forKey: ObjectIdentifier(service))
+    }
+
+    private func resolvedAddresses(_ addresses: [Data]) -> [String] {
+        var out: [String] = []
+        for data in addresses {
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            let result = data.withUnsafeBytes { raw -> Int32 in
+                guard let base = raw.bindMemory(to: sockaddr.self).baseAddress else { return EINVAL }
+                return getnameinfo(base, socklen_t(data.count), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
+            }
+            guard result == 0 else { continue }
+            let value = String(cString: host)
+            if !value.isEmpty, !out.contains(value) { out.append(value) }
+        }
+        return out
+    }
+}

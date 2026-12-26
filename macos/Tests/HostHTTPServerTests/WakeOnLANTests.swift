@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import Link
 
 final class WakeOnLANTests: XCTestCase {
     func testMagicPacketExact102ByteFormat() {

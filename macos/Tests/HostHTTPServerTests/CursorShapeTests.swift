@@ -1,6 +1,6 @@
 import AppKit
 import XCTest
-@testable import TailRemote
+@testable import Link
 
 final class CursorShapeTests: XCTestCase {
     @MainActor

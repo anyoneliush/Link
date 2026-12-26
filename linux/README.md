@@ -1,21 +1,23 @@
-# Linux host
+# Link on Linux
 
-Native C11 Wayland host with Direct Network (LAN / VPN) access, PipeWire audio, Wayland/portal capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`), sleep inhibit, local-LAN Wake-on-LAN, and in-app updates.
+Link is a native C11 Wayland host with Direct Network (LAN / VPN) access, PipeWire audio, Wayland/portal capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`), sleep inhibit, local-LAN Wake-on-LAN, and in-app updates.
+
+The package installs the host as `link-host`, the short CLI as `lk`, and stores its settings under `$XDG_CONFIG_HOME/link` (default `~/.config/link`).
 
 ## Install
 
 - **Arch Linux / Omarchy (x86_64):**
   ```sh
-  sudo pacman -U tailremote-*.pkg.tar.zst
-  systemctl --user enable --now tailremote-host.service
+  sudo pacman -U link-*.pkg.tar.zst
+  systemctl --user enable --now link-host.service
   ```
 - **Ubuntu 24.04+ / Debian (amd64 / arm64):**
   ```sh
-  sudo apt install ./tailremote*amd64.deb   # or tailremote*arm64.deb
-  systemctl --user enable --now tailremote-host.service
+  sudo apt install ./link*amd64.deb   # or link*arm64.deb
+  systemctl --user enable --now link-host.service
   ```
 
-Direct Network is enabled by default and listens on `0.0.0.0:7444`. Run `tailremote status` to copy a share URL/QR code, or open the Hub UI with `tailremote`. Use Direct Network only on a trusted LAN or inside an encrypted VPN such as WireGuard, Headscale, ZeroTier, or EasyTier; its HTTP signaling is not encrypted by TailRemote. Allow TCP `7444` and ephemeral WebRTC UDP from trusted peers only.
+Direct Network is enabled by default and listens on `0.0.0.0:7444`. Run `lk status` to copy a share URL/QR code, or open the Hub UI with `lk`. Use Direct Network only on a trusted LAN or inside an encrypted VPN such as WireGuard, Headscale, ZeroTier, or EasyTier; its HTTP signaling is not encrypted by Link. Allow TCP `7444` and ephemeral WebRTC UDP from trusted peers only.
 
 ## Support Matrix
 

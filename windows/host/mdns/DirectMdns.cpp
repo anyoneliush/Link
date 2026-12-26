@@ -155,7 +155,7 @@ std::vector<std::pair<std::string, std::string>> buildDirectMdnsTxtProperties(
 }
 
 std::wstring buildDirectMdnsInstanceName(const std::string& displayName) {
-    return sanitizeLabel(displayName, L"Windows") + L"._tailremote._tcp.local";
+    return sanitizeLabel(displayName, L"Windows") + L"._link._tcp.local";
 }
 
 struct DirectMdnsAdvertiser::Impl {

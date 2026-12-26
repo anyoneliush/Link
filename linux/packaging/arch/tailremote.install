@@ -1,9 +1,0 @@
-post_install() {
-    printf '==> Enable the user service with: systemctl --user enable --now tailremote-host.service\n'
-    printf '==> Direct Network uses TCP 7444 by default plus ephemeral WebRTC UDP. Allow both from trusted LAN or VPN peers only.\n'
-}
-
-post_upgrade() {
-    printf '==> Reload and restart the user service with: systemctl --user daemon-reload && systemctl --user restart tailremote-host.service\n'
-    printf '==> If auto-start was enabled on an earlier version, refresh symlinks with: systemctl --user reenable tailremote-host.service\n'
-}

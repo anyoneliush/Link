@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Link
+Comment=Native Wayland remote desktop over LAN or VPN
+Exec=/usr/bin/lk panel
+Icon=link
+StartupWMClass=link
+Terminal=false
+Categories=Network;RemoteAccess;

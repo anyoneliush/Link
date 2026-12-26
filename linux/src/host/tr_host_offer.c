@@ -36,7 +36,7 @@ static void release_pending_offer(tr_host_t *host, uint64_t offer_id) {
 void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req,
                           bool is_direct_req, uint64_t offer_direct_gen) {
     if (!is_direct_req && !host->cfg.allow_local_offer && tr_host_is_local_request(host, req, is_direct_req)) {
-        tailhttp_send_error(conn, 403, "Open TailRemote from a Direct Network device", NULL, false);
+        tailhttp_send_error(conn, 403, "Open Link from a Direct Network device", NULL, false);
         return;
     }
     pthread_mutex_lock(&host->mu);

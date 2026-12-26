@@ -536,12 +536,12 @@ def run_clipboard_smoke(cdp: CDPClient, session_id: str, url: str) -> CheckResul
         if not restore_ok:
             print("WARNING: Failed to restore host clipboard after Check 6", file=sys.stderr)
 
-        cleanup_dirs = [Path(tempfile.gettempdir()) / "TailRemoteClipboard" / transfer_id]
+        cleanup_dirs = [Path(tempfile.gettempdir()) / "LinkClipboard" / transfer_id]
         local_appdata = os.environ.get("LOCALAPPDATA")
         if local_appdata:
-            cleanup_dirs.append(Path(local_appdata) / "Temp" / "TailRemoteClipboard" / transfer_id)
+            cleanup_dirs.append(Path(local_appdata) / "Temp" / "LinkClipboard" / transfer_id)
         if hasattr(os, "getuid"):
-            cleanup_dirs.append(Path(f"/tmp/tailremote-clipboard-{os.getuid()}") / transfer_id)
+            cleanup_dirs.append(Path(f"/tmp/link-clipboard-{os.getuid()}") / transfer_id)
         for p in uploaded_local_paths:
             try:
                 p.unlink(missing_ok=True)

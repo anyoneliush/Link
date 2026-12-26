@@ -1,11 +1,11 @@
 ---
-name: tailremote-direct
-description: Install, configure, start, inspect, and troubleshoot this Direct-only TailRemote fork over a trusted LAN or encrypted private overlay.
+name: link-direct
+description: Install, configure, start, inspect, and troubleshoot this Direct-only Link fork over a trusted LAN or encrypted private overlay.
 ---
 
-# TailRemote Direct Agent Skill
+# Link Direct Agent Skill
 
-This repository is a **Direct-only fork** of TailRemote. The native host on macOS, Windows, and Linux no longer installs, talks to, or configures Tailscale. Do not install Tailscale or enable Tailscale Serve to make this fork work.
+This repository is a **Direct-only fork** of Link. The native host on macOS, Windows, and Linux no longer installs, talks to, or configures Tailscale. Do not install Tailscale or enable Tailscale Serve to make this fork work.
 
 ## Principles
 
@@ -17,38 +17,39 @@ This repository is a **Direct-only fork** of TailRemote. The native host on macO
 ## Install and start
 
 - Builds in this fork come from this repository. For release binaries, verify the SHA-256 checksum and the platform code signature before installing. Do not install an outdated upstream package expecting Tailscale-free behavior.
-- macOS: install `TailRemote.app`, grant Screen Recording and Accessibility, open the app, and copy the Direct share URL. Build instructions are in `README.md`.
+- macOS: install `Link.app`, grant Screen Recording and Accessibility, open the app, and copy the Direct share URL. Build instructions are in `README.md`.
 - Windows: run the portable executable or installer, keep the Direct firewall rule scoped to the trusted network, and copy the Direct share URL.
-- Linux: install the package for the active Wayland compositor, enable the user service if the package provides one, and copy the Direct share URL from `tailremote status`.
+- Linux: install the package for the active Wayland compositor, enable the user service if the package provides one, and copy the Direct share URL from `lk status`.
 - Video, audio, and input stay peer-to-peer between the browser and the host over the selected LAN or encrypted overlay.
 
 ## Handoff
 
-- Show `tailremote status` or the app's LAN / VPN card. It lists one Direct URL per active interface; use an address reachable from the viewer's network.
+- Show `lk status` or the app's LAN / VPN card. It lists one Direct URL per active interface; use an address reachable from the viewer's network.
+- Discover nearby Link hosts with `lk discover [--json]`, then connect with `lk connect <name> --token <code>` (or `lk connect host:port --token <code>`). Discovery never exposes the access code; omit `--token` to enter it in the browser. Use `--print` for the URL only.
 - Review the screen from the host if possible. If browser ICE stalls, make sure the viewer can reach the host's overlay address and that host firewall rules allow TCP `7444` plus the ephemeral WebRTC UDP traffic.
-- Rotate the Direct token with `tailremote direct rotate-token` if a share URL may have leaked.
+- Rotate the Direct token with `lk direct rotate-token` if a share URL may have leaked.
 - Optional Remote Unlock is separate from Direct networking; only enable it with a properly signed/installed build and the user's approval.
 
 ## Troubleshooting
 
-1. Run `tailremote status` and read the `Direct`, `Displays`, permissions, and `Action required` sections.
+1. Run `lk status` and read the `Direct`, `Displays`, permissions, and `Action required` sections.
 2. Check the selected overlay is connected on both ends and that the host address in the share URL belongs to the overlay, not a physical interface.
 3. Check the host firewall allows inbound TCP on the configured Direct port and WebRTC UDP.
 4. If the browser is configured with an HTTP proxy, add the overlay subnet to its bypass list or use a temporary SSH port-forward to `127.0.0.1:7444`.
-5. For latency or throughput, compare `ping`, `zerotier-cli peers`, `easytier-cli peer`, and `wg show` on the overlay rather than changing TailRemote first.
+5. For latency or throughput, compare `ping`, `zerotier-cli peers`, `easytier-cli peer`, and `wg show` on the overlay rather than changing Link first.
 6. Ask before changing firewall, proxy, VPN, or router settings. Redact tokens, addresses, and device names from public reports.
 
 ## CLI reference
 
 ```sh
-tailremote start
-tailremote status
-tailremote stop
-tailremote url
-tailremote direct on [--port N]
-tailremote direct off
-tailremote direct rotate-token
-tailremote display add --width W --height H [--hidpi]
-tailremote display remove
-tailremote wake AA:BB:CC:DD:EE:FF
+lk start
+lk status
+lk stop
+lk url
+lk direct on [--port N]
+lk direct off
+lk direct rotate-token
+lk display add --width W --height H [--hidpi]
+lk display remove
+lk wake AA:BB:CC:DD:EE:FF
 ```

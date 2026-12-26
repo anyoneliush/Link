@@ -1,44 +1,72 @@
-# TailRemote Direct
+# Link
 
-A **Direct-only fork** of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote), based on v2.5.0 (`1ee59df`). Tailscale is removed from the macOS, Windows, and Linux hosts, the native UIs, the CLI, the tests, and the shared TailRTC transport engine.
+**Link** is a Direct-only remote desktop host: a Tailscale-free fork of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) v2.5.0. Connect from any modern browser over a trusted LAN or an encrypted private overlay such as WireGuard, ZeroTier, EasyTier, NetBird, or Headscale. No account, relay service, or viewer app is required.
 
-Use TailRemote over a trusted LAN or an encrypted private overlay such as WireGuard, ZeroTier, EasyTier, NetBird, or Headscale. A browser on the same network is the only viewer needed.
+Repository: https://github.com/anyoneliush/Link
 
-## What changed
+## What changed from upstream
 
 - **Direct Network is the only transport.** It is enabled by default on a fresh install and listens on TCP `7444` unless configured otherwise.
-- **No Tailscale installation, CLI calls, Serve configuration, HTTPS certificates, tailnet DNS, or Tailscale account are needed.**
-- **No Tailscale peer list, peer status, relay wake, or reverse-control-by-peer-ID features.** Native device discovery is removed; Wake-on-LAN accepts an explicit MAC address on the local LAN.
-- **TailRTC no longer enforces Tailscale-only peer address ranges.** ICE/STUN accepts ordinary LAN, VPN, and loopback addresses.
-- **Web viewers and the Direct share card remain.** File transfer, clipboard, audio, display control, virtual displays, and Remote Unlock remain platform features of the host.
-- Removed: Tailscale-only source files, tests, UI strings, and documentation. Historical release notes are kept as history and may mention features that no longer exist.
+- **Tailscale is fully removed** from the macOS, Windows, and Linux hosts, native UIs, Web viewer, CLI, tests, and TailRTC engine.
+- **No Tailscale installation, CLI calls, Serve configuration, HTTPS certificates, tailnet DNS, peer list, relay wake, or Tailscale-only peer-address filtering.**
+- **New `lk` CLI** for local service status management and remote discovery/connection.
+- **Link branding throughout:** `Link.app`, `Link.exe`, `link-host`, `lk`, `_link._tcp` local discovery, and `Link-2.5.0-direct-*` release artifacts.
+- Historical release notes in `CHANGELOG.md` and upstream attribution links are kept as history.
 
 ## Quick start
 
 1. Connect the host and viewer to the same trusted LAN or encrypted overlay.
-2. Install/launch the host on the computer you want to control and grant the requested screen-capture and input permissions.
-3. Copy the share URL from the host or print it with `tailremote status`.
-4. Open the URL in a modern browser. The one-time bootstrap path sets an HttpOnly session cookie and redirects to `/`.
+2. Install/launch Link on the computer you want to control and grant screen-capture and input permissions.
+3. Copy the share URL from the Link window, or run `lk status`.
+4. Open the URL in a browser. The bootstrap path sets an HttpOnly session cookie and redirects to `/`.
 
-Direct Network is plain HTTP. **Do not expose the Direct port to the public internet or use it on untrusted Wi-Fi.** Put it inside WireGuard or another encrypted overlay when crossing untrusted networks. See [SECURITY.md](SECURITY.md).
+Direct Network uses plain HTTP. **Never expose the Direct port to the public internet or use it on untrusted Wi-Fi.** See [SECURITY.md](SECURITY.md).
+
+## `lk` CLI
+
+Local service management:
+
+```sh
+lk start [--headless]      # Start the local host and print status
+lk stop                    # Stop the local host
+lk restart                 # Restart the local host
+lk status                  # Running state, Direct URLs, displays, permissions, sessions
+lk url                     # Print local Direct share URLs
+lk direct on [--port N]    # Enable Direct Network
+lk direct off              # Disable Direct Network
+lk direct rotate-token     # Rotate the direct access code
+```
+
+Remote discovery and connection:
+
+```sh
+lk discover [--json] [--timeout 5]
+lk connect <name|host[:port]|url> [--token CODE] [--port N] [--print]
+```
+
+`lk discover` browses `_link._tcp` (and the legacy `_tailremote._tcp` during migration) with Bonjour/mDNS. Discovery deliberately does not advertise access tokens. `lk connect` opens the chosen host in the default browser; pass `--token` with the host's six-character code to authenticate immediately, or omit it and enter the code on the page. Use `--print` to print the resulting URL without opening a browser, which is useful for scripts and browser-profile automation.
+
+Additional host commands:
+
+```sh
+lk display add --width W --height H [--hidpi]
+lk display remove
+lk update
+lk wake AA:BB:CC:DD:EE:FF [--broadcast IP]
+```
 
 ## Build from source
 
 ### macOS
 
-Requires Xcode Command Line Tools (Swift 5.10+) and CMake. The deployment target is macOS 13.
+Requires Xcode Command Line Tools (Swift 5.10+) and CMake. Deployment target: macOS 13.
 
 ```sh
-ARCH=x86_64 ./tailrtc/scripts/build_mbedtls_min.sh   # use arm64 on Apple Silicon
-ARCH=x86_64 ./macos/build.sh --release
-open macos/.build/TailRemote.app
+ARCH=arm64 ./tailrtc/scripts/build_mbedtls_min.sh   # use x86_64 on Intel / for Intel cross-build
+ARCH=arm64 ./macos/build.sh --release               # produces macos/.build/Link.app
 ```
 
-A local build is ad-hoc signed. For a distributable signed/notarized app, use your own Developer ID Application certificate and notarization profile:
-
-```sh
-ARCH=x86_64 NOTARY_PROFILE=tailremote ./macos/release.sh
-```
+`ARCH=x86_64` cross-builds the Intel app on Apple Silicon as well. A local build is ad-hoc signed. For distribution with your own Developer ID certificate and notarization profile, use `ARCH=... NOTARY_PROFILE=<profile> ./macos/release.sh`.
 
 ### Windows
 
@@ -46,7 +74,7 @@ ARCH=x86_64 NOTARY_PROFILE=tailremote ./macos/release.sh
 .\windows\build.ps1 -Architecture x64
 ```
 
-See [windows/README.md](windows/README.md).
+See [windows/README.md](windows/README.md) for Link.exe, lk.exe, and installer outputs.
 
 ### Linux (Wayland)
 
@@ -57,21 +85,8 @@ cmake --build linux/build
 ctest --test-dir linux/build --output-on-failure
 ```
 
-See [linux/README.md](linux/README.md).
-
-## CLI examples
-
-```sh
-tailremote start
-tailremote status
-tailremote direct on --port 7444
-tailremote direct rotate-token
-tailremote direct off
-tailremote wake AA:BB:CC:DD:EE:FF
-```
-
-`status` prints one or more Direct URLs, one per active interface. Clients on another interface can replace the host address while keeping the port and token.
+See [linux/README.md](linux/README.md) for `link-host`, `lk`, Wayland support, and package outputs.
 
 ## Credits and license
 
-TailRemote and TailRTC are created by Lewis Orton. This fork keeps the upstream AGPL-3.0 license and third-party notices; see [LICENSE](LICENSE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+The original TailRemote and TailRTC projects are created by Lewis Orton. This fork keeps the upstream AGPL-3.0 license and third-party notices; see [LICENSE](LICENSE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

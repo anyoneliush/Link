@@ -133,9 +133,9 @@ int main() {
         for (const auto& [k, v] : props) {
             CHECK(k != "token");
         }
-        CHECK(buildDirectMdnsInstanceName("My.PC") == L"My-PC._tailremote._tcp.local");
+        CHECK(buildDirectMdnsInstanceName("My.PC") == L"My-PC._link._tcp.local");
 
-        const std::string instanceLabel = "TailRemoteTest-" + std::to_string(GetCurrentProcessId());
+        const std::string instanceLabel = "LinkTest-" + std::to_string(GetCurrentProcessId());
         const std::wstring expectedInstance = buildDirectMdnsInstanceName(instanceLabel);
 
         DirectMdnsAdvertiser adv;

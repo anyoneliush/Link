@@ -1,32 +1,36 @@
-# Development, Packaging & Testing
+# Link Development, Packaging & Testing
 
-This document covers building TailRemote from source, signing/notarizing macOS releases, and running end-to-end tests.
+Link is the Direct-only, Tailscale-free fork of TailRemote. The shipped executable and app are **Link** and the CLI is **lk**. Some legacy environment-variable names (for example `TAILREMOTE_SETTINGS_PATH` and `TAILREMOTE_UI_TEST`) are retained so existing CI and test harnesses continue to work.
 
----
-
-## Build from Source
+## Build from source
 
 ### macOS
-Requires Xcode Command Line Tools (Swift 5.10+) on Apple Silicon (macOS 13.0+):
+
+Requires Xcode Command Line Tools (Swift 5.10+) and CMake. Deployment target: macOS 13.
 
 ```sh
-./macos/install.sh
-open ~/Applications/TailRemote.app
+ARCH=arm64 ./tailrtc/scripts/build_mbedtls_min.sh   # or x86_64 for Intel
+ARCH=arm64 ./macos/build.sh --release
+# output: macos/.build/Link.app ; CLI executable: Link.app/Contents/MacOS/Link
 ```
 
-This builds `TailRemote.app`, installs it to `~/Applications/TailRemote.app`, and symlinks the CLI to `/opt/homebrew/bin/tailremote`.
+On Apple Silicon, `ARCH=x86_64` cross-compiles the Intel build. `./macos/install.sh` installs to `~/Applications/Link.app` and creates a `lk` command symlink in `/usr/local/bin`, `/opt/homebrew/bin`, or `~/.local/bin` when writable.
 
-Settings are persisted in `~/Library/Application Support/TailRemote/settings.json`.
+Local settings live under `~/Library/Application Support/Link/`. For isolated tests, override the settings path with `TAILREMOTE_SETTINGS_PATH` (internal compatibility environment variable).
 
 ### Windows
-Requires CMake 3.24+ and Visual Studio 2022 Build Tools. See [windows/README.md](../windows/README.md) for full Windows setup and build instructions:
+
+Requires CMake 3.24+ and Visual Studio 2022 Build Tools. See [windows/README.md](../windows/README.md):
 
 ```powershell
 .\windows\build.ps1 -Architecture x64
 ```
 
-### Omarchy / Arch Linux
-Requires CMake, Ninja, GCC, `wayland`, `wayland-protocols`, `libpipewire`, `wl-clipboard`, and `curl`:
+Outputs include `Link.exe`, `lk.exe`, `LinkSetup.exe`, and `dist/Link-<version>-windows-x64*.{zip,exe}`.
+
+### Linux (Wayland)
+
+See [linux/README.md](../linux/README.md). Install build dependencies with CMake/Ninja, Wayland, DRM, PipeWire, OpenSSL, PAM, and the optional portal/EIS libraries, then:
 
 ```sh
 ./tailrtc/scripts/build_mbedtls_min.sh
@@ -35,37 +39,33 @@ cmake --build linux/build
 ctest --test-dir linux/build --output-on-failure
 ```
 
-### Slim WebRTC Source Build (macOS Benchmark / Receiver Harness Only)
-Production macOS, Windows, and Linux builds use the in-tree C `tailrtc/` engine. If you want to run the macOS head-to-head `MediaTransport` benchmark against libwebrtc M158 as a reference receiver:
+The host executable is `link-host`; `lk` is installed as its CLI symlink. Packages are named `link-*.pkg.tar.zst` (Arch) and `link_<version>_<arch>.deb` (Debian/Ubuntu).
+
+## macOS packaging & notarization
+
+A signed distribution requires an Apple `Developer ID Application` certificate and notarization credentials:
 
 ```sh
-# macOS: build slim WebRTC.xcframework for the reference receiver / benchmark harness
-./scripts/webrtc/build-macos.sh
-TAILREMOTE_WEBRTC_LOCAL_PATH=/path/to/WebRTC.xcframework swift test --package-path macos
+xcrun notarytool store-credentials <profile> \
+  --apple-id <apple-id> --team-id <TEAM_ID> --password <app-specific-password>
+
+ARCH=arm64 ./tailrtc/scripts/build_mbedtls_min.sh
+ARCH=arm64 NOTARY_PROFILE=<profile> ./macos/release.sh
 ```
 
----
+Outputs are written to `macos/dist/` as `Link-<version>-<arch>.dmg`, `.zip`, and `.tar.xz`. Ad-hoc local builds are for testing only. The fork's own ad-hoc release artifacts should be built in a clean directory; for each architecture run `build_mbedtls_min.sh`, `macos/build.sh --release`, then package `macos/.build/Link.app` as `Link-<version>-direct-<arch>.zip/.dmg` and record SHA-256 checksums.
 
-## Packaging & Notarization (macOS Release)
-
-To build a signed `.dmg` and `.zip` for distribution (requires a `Developer ID Application` certificate):
+## CLI discovery / connection checks
 
 ```sh
-# One-time setup for Apple notarization credentials
-xcrun notarytool store-credentials tailremote \
-  --apple-id <your-apple-id> \
-  --team-id <YOUR_TEAM_ID> \
-  --password <app-specific-password>
-
-# Build, sign with hardened runtime, notarize, and staple
-NOTARY_PROFILE=tailremote ./macos/release.sh
+lk status
+lk discover --json --timeout 3
+lk connect <name|host|host:port|url> --token <code> --print
 ```
 
-Output artifacts are written to `macos/dist/`.
+`lk discover` uses Bonjour/mDNS (`_link._tcp`, plus legacy `_tailremote._tcp` service entries during migration). Access codes are never advertised; pass `--token` to build an authenticated URL or omit it to enter the code in the browser.
 
----
-
-## End-to-End Tests
+## End-to-end tests
 
 With a virtual display active on macOS, run the visual input fixture on the host:
 
@@ -78,3 +78,7 @@ On the viewer machine (Chrome + Node.js 22+):
 ```sh
 HEADED=1 node tests/e2e/viewer.mjs "$HOST_URL/display/virtual" --fixture
 ```
+
+## Credits
+
+Link is a fork of [TailRemote](https://github.com/LewisOrton/tailremote) by Lewis Orton; original TailRTC/TailRemote copyrights and AGPL-3.0 notices are retained.

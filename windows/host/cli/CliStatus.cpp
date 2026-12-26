@@ -44,7 +44,7 @@ int emitStatus(const JsonDoc& statusDoc) {
         if (directEnabled && !directErr.empty()) {
             actions.push_back(directErr);
         } else {
-            actions.push_back("Direct Network is disabled. Run `tailremote direct on`.");
+            actions.push_back("Direct Network is disabled. Run `lk direct on`.");
         }
     }
     if (!displays.isArray() || displays.size() == 0) {
@@ -56,7 +56,7 @@ int emitStatus(const JsonDoc& statusDoc) {
     std::fprintf(stdout, "Device:   %s\n", status.str("name", "This PC").c_str());
     if (!version.empty()) {
         if (!availableVersion.empty() && availableVersion != version) {
-            std::fprintf(stdout, "Version:  %s (%s available; run `tailremote update`)\n",
+            std::fprintf(stdout, "Version:  %s (%s available; run `lk update`)\n",
                          version.c_str(), availableVersion.c_str());
         } else {
             std::fprintf(stdout, "Version:  %s\n", version.c_str());
@@ -239,7 +239,7 @@ int runStatus() {
     auto status = fetchStatus();
     if (!status) {
         std::fputs("Status:   Not running\n", stderr);
-        std::fputs("\nAction required:\n  - TailRemote is not running. Run `tailremote start`.\n", stderr);
+        std::fputs("\nAction required:\n  - Link is not running. Run `lk start`.\n", stderr);
         std::fflush(stderr);
         return 1;
     }

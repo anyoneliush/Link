@@ -70,7 +70,7 @@ void tr_panel_update_direct_url_and_qr(tr_panel_state_t *st) {
     }
 }
 
-static const char *const k_systemd_service_name = "tailremote-host.service";
+static const char *const k_systemd_service_name = "link-host.service";
 
 typedef enum {
     AUTOSTART_SD_UNAVAILABLE = 0,
@@ -125,12 +125,12 @@ static bool autostart_sd_run(const char *action, const char *unit) {
 static bool autostart_desktop_path(char *out, size_t cap) {
     const char *xdg = getenv("XDG_CONFIG_HOME");
     if (xdg && xdg[0]) {
-        int n = snprintf(out, cap, "%s/autostart/tailremote.desktop", xdg);
+        int n = snprintf(out, cap, "%s/autostart/link.desktop", xdg);
         return n > 0 && (size_t)n < cap;
     }
     const char *home = getenv("HOME");
     if (!home || !home[0]) return false;
-    int n = snprintf(out, cap, "%s/.config/autostart/tailremote.desktop", home);
+    int n = snprintf(out, cap, "%s/.config/autostart/link.desktop", home);
     return n > 0 && (size_t)n < cap;
 }
 
@@ -212,15 +212,15 @@ bool tr_panel_autostart_set_enabled(bool enable) {
         *slash = '\0';
         mkdir_parents(dir);
     }
-    const char *exec_bin = (access("/usr/bin/tailremote", X_OK) == 0)
-                               ? "/usr/bin/tailremote"
-                               : "tailremote";
+    const char *exec_bin = (access("/usr/bin/link-host", X_OK) == 0)
+                               ? "/usr/bin/link-host"
+                               : "link-host";
     FILE *fp = fopen(path, "w");
     if (!fp) return false;
     fprintf(fp,
             "[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=TailRemote\n"
+            "Name=Link\n"
             "Exec=%s up\n"
             "X-GNOME-Autostart-enabled=true\n",
             exec_bin);

@@ -1,10 +1,10 @@
-# Windows host
+# Link for Windows
 
-Install via the single-file `TailRemote-windows-x64-setup.exe` installer (or extract the portable `.zip` and run `TailRemote.exe` in the signed-in desktop session). Connect clients over a trusted LAN or an encrypted VPN / private overlay and share one of the Direct Network addresses shown in the panel. The native Win32 panel uses the Windows system libraries. The tray menu opens the panel or quits the host.
+Install via the single-file `Link-<version>-windows-x64-setup.exe` installer (or extract the portable `.zip` and run `Link.exe` in the signed-in desktop session). The `lk.exe` CLI manages the host from a terminal. Connect clients over a trusted LAN or an encrypted VPN / private overlay and share one of the Direct Network addresses shown in the panel. The native Win32 panel uses the Windows system libraries. The tray menu opens the panel or quits the host.
 
 ## Command-line build
 
-Use PowerShell, CMake 3.24+, Visual Studio 2022 C++ Build Tools with the target architecture and a recent Windows 10/11 SDK. The IDE is optional. The build script verifies downloaded SDKs and headers and writes intermediate files under LocalAppData/TailRemoteBuild.
+Use PowerShell, CMake 3.24+, Visual Studio 2022 C++ Build Tools with the target architecture and a recent Windows 10/11 SDK. The IDE is optional. The build script verifies downloaded SDKs and headers and writes intermediate files under `LocalAppData/LinkBuild`.
 
 ```powershell
 .\windows\build.ps1 -Architecture x64
@@ -20,9 +20,9 @@ Pass `-UnitTests` (or `-Tests`) when building to compile the Windows CTest unit 
 
 ```powershell
 .\windows\build.ps1 -Architecture x64 -UnitTests
-ctest --test-dir "$env:LOCALAPPDATA\TailRemoteBuild\build-x64" -C Release --output-on-failure
+ctest --test-dir "$env:LOCALAPPDATA\LinkBuild\build-x64" -C Release --output-on-failure
 ```
 
-Pass `-HttpTests` to build `tailremote-http-test.exe` for the raw TCP HTTP contract suite in `tests/windows/test_http_contract.py`.
+Pass `-HttpTests` to build `link-http-test.exe` for the raw TCP HTTP contract suite in `tests/windows/test_http_contract.py`.
 
 To run the native Win32 panel UI smoke test in an interactive Windows session, run `tests/gui/windows_ui_smoke.ps1`.
