@@ -53,4 +53,24 @@ final class ClientIdentityTests: XCTestCase {
         XCTAssertEqual(decoded["addresses"], "192.168.1.20,10.0.0.8")
         XCTAssertNil(decoded["token"])
     }
+
+    func testDirectSubnetMatchPrefersLocalOverlayRanges() {
+        let mask = WakeOnLAN.parseIPv4("255.255.255.0")!
+        let easyTier = DirectNetwork.InterfaceSubnet(
+            address: "10.0.0.7",
+            network: WakeOnLAN.parseIPv4("10.0.0.7")! & mask,
+            mask: mask
+        )
+        let zeroTier = DirectNetwork.InterfaceSubnet(
+            address: "10.10.10.7",
+            network: WakeOnLAN.parseIPv4("10.10.10.7")! & mask,
+            mask: mask
+        )
+        XCTAssertTrue(easyTier.contains("10.0.0.8"))
+        XCTAssertFalse(easyTier.contains("10.10.10.8"))
+        XCTAssertFalse(easyTier.contains("192.168.1.11"))
+        XCTAssertFalse(easyTier.contains("10.0.0.7"))
+        XCTAssertTrue(zeroTier.contains("10.10.10.8"))
+        XCTAssertFalse(zeroTier.contains("10.0.0.8"))
+    }
 }

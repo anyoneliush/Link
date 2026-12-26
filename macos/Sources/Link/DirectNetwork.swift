@@ -106,6 +106,46 @@ enum DirectNetwork {
         enumerateInterfaces(collectLinkLocal: false).active
     }
 
+    struct InterfaceSubnet: Equatable, Sendable {
+        let address: String
+        let network: UInt32
+        let mask: UInt32
+
+        func contains(_ candidate: String) -> Bool {
+            guard candidate != address, let value = WakeOnLAN.parseIPv4(candidate) else { return false }
+            return (value & mask) == network
+        }
+    }
+
+    /// Local Direct interfaces in display-preference order, with netmasks for direct-subnet matching.
+    static func interfaceSubnets() -> [InterfaceSubnet] {
+        var maskByAddress: [String: UInt32] = [:]
+        var pointer: UnsafeMutablePointer<ifaddrs>?
+        if getifaddrs(&pointer) == 0, let first = pointer {
+            defer { freeifaddrs(first) }
+            var cursor: UnsafeMutablePointer<ifaddrs>? = first
+            while let current = cursor {
+                defer { cursor = current.pointee.ifa_next }
+                let flags = Int32(current.pointee.ifa_flags)
+                guard (flags & IFF_UP) != 0, (flags & IFF_RUNNING) != 0,
+                      (flags & IFF_LOOPBACK) == 0,
+                      let addr = current.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET),
+                      let maskAddr = current.pointee.ifa_netmask, maskAddr.pointee.sa_family == UInt8(AF_INET) else { continue }
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                var mask = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0,
+                      getnameinfo(maskAddr, socklen_t(maskAddr.pointee.sa_len), &mask, socklen_t(mask.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+                let ip = String(cString: host)
+                guard !isExcludedIPv4(ip), let maskValue = WakeOnLAN.parseIPv4(String(cString: mask)), maskValue != 0 else { continue }
+                maskByAddress[ip] = maskValue
+            }
+        }
+        return interfaces().compactMap { iface in
+            guard let ip = WakeOnLAN.parseIPv4(iface.address), let mask = maskByAddress[iface.address] else { return nil }
+            return InterfaceSubnet(address: iface.address, network: ip & mask, mask: mask)
+        }
+    }
+
     static func resolveHostIP(hostHeader: String?, clientIP: String?) -> String? {
         let lists = enumerateInterfaces(collectLinkLocal: true)
         return resolveHostIP(

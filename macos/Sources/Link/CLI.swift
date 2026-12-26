@@ -167,12 +167,15 @@ enum LinkCLI {
         let hosts = DirectHostBrowser.discover(timeout: timeout)
         WakeClientCache.remember(hosts)
         if jsonOutput {
+            let localSubnets = DirectNetwork.interfaceSubnets()
             let payload: [[String: Any]] = hosts.map { host in
-                let reachable = host.hosts.first(where: { canReach(host: $0, port: host.port) }) ?? host.host
-                let url = host.advertisedURL ?? "http://\(reachable):\(host.port)/"
+                let ordered = candidateOrder(host.hosts, localSubnets: localSubnets)
+                let reachable = ordered.ordered.first(where: { canReach(host: $0, port: host.port) })
+                let shownHost = reachable ?? ordered.preferred.first ?? host.host
+                let url = host.advertisedURL ?? "http://\(shownHost):\(host.port)/"
                 var row: [String: Any] = [
                     "name": host.name,
-                    "host": reachable,
+                    "host": shownHost,
                     "addresses": host.hosts,
                     "port": host.port,
                     "url": url,
@@ -196,9 +199,12 @@ enum LinkCLI {
             return 0
         }
         puts("ID\tCLIENT\tADDRESS\tMAC")
+        let localSubnets = DirectNetwork.interfaceSubnets()
         for host in hosts {
-            let reachable = host.hosts.first(where: { canReach(host: $0, port: host.port) }) ?? host.host
-            puts("\(host.clientID ?? "-")\t\(host.name)\t\(reachable):\(host.port)\t\(host.mac ?? "-")")
+            let ordered = candidateOrder(host.hosts, localSubnets: localSubnets)
+            let reachable = ordered.ordered.first(where: { canReach(host: $0, port: host.port) })
+            let shownHost = reachable ?? ordered.preferred.first ?? host.host
+            puts("\(host.clientID ?? "-")\t\(host.name)\t\(shownHost):\(host.port)\t\(host.mac ?? "-")")
         }
         return 0
     }
@@ -260,7 +266,11 @@ enum LinkCLI {
                     || $0.host.caseInsensitiveCompare(rawTarget) == .orderedSame
             }) {
                 let port = portOverride ?? match.port
-                let host = match.hosts.first(where: { canReach(host: $0, port: port) }) ?? match.host
+                let ordered = candidateOrder(match.hosts, localSubnets: DirectNetwork.interfaceSubnets())
+                guard let host = ordered.ordered.first(where: { canReach(host: $0, port: port) }) else {
+                    let tried = ordered.ordered.joined(separator: ", ")
+                    return fail("Client '\(match.name)' was discovered but no direct address answered as Link (tried \(tried)).")
+                }
                 let urlHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
                 guard let url = URL(string: "http://\(urlHost):\(port)/") else {
                     return fail("Could not build URL for discovered host \(match.name).")
@@ -337,6 +347,27 @@ enum LinkCLI {
         let result = reachable
         lock.unlock()
         return result
+    }
+
+    /// Prefer peer addresses in the same subnet as one of this Mac's Direct interfaces
+    /// (for example EasyTier 10.0.0.0/24 or ZeroTier 10.10.10.0/24). Other addresses,
+    /// including remote LAN ranges reachable only through a third overlay router, are
+    /// fallback candidates only when no same-subnet peer address exists at all.
+    private static func candidateOrder(
+        _ candidates: [String],
+        localSubnets: [DirectNetwork.InterfaceSubnet]
+    ) -> (preferred: [String], ordered: [String]) {
+        var ranked: [(rank: Int, index: Int, address: String)] = []
+        for (index, address) in candidates.enumerated() {
+            if let rank = localSubnets.firstIndex(where: { $0.contains(address) }) {
+                ranked.append((rank, index, address))
+            }
+        }
+        var preferred: [String] = []
+        for item in ranked.sorted(by: { $0.rank != $1.rank ? $0.rank < $1.rank : $0.index < $1.index }) {
+            if !preferred.contains(item.address) { preferred.append(item.address) }
+        }
+        return (preferred, preferred.isEmpty ? candidates : preferred)
     }
 
     @inline(never)
