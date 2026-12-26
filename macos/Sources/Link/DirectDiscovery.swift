@@ -96,6 +96,12 @@ final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDe
         var candidates: [String] = []
         let txtHost = (txt["host"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !txtHost.isEmpty { candidates.append(txtHost) }
+        if let advertised = txt["addresses"] {
+            for value in advertised.split(separator: ",") {
+                let address = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if WakeOnLAN.parseIPv4(address) != nil, !candidates.contains(address) { candidates.append(address) }
+            }
+        }
         for address in resolvedAddresses(sender.addresses ?? []) where !candidates.contains(address) {
             candidates.append(address)
         }

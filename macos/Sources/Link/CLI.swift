@@ -168,12 +168,14 @@ enum LinkCLI {
         WakeClientCache.remember(hosts)
         if jsonOutput {
             let payload: [[String: Any]] = hosts.map { host in
+                let reachable = host.hosts.first(where: { canReach(host: $0, port: host.port) }) ?? host.host
+                let url = host.advertisedURL ?? "http://\(reachable):\(host.port)/"
                 var row: [String: Any] = [
                     "name": host.name,
-                    "host": host.host,
+                    "host": reachable,
                     "addresses": host.hosts,
                     "port": host.port,
-                    "url": host.displayURL,
+                    "url": url,
                     "service": host.serviceType
                 ]
                 if !host.os.isEmpty { row["os"] = host.os }
@@ -195,7 +197,8 @@ enum LinkCLI {
         }
         puts("ID\tCLIENT\tADDRESS\tMAC")
         for host in hosts {
-            puts("\(host.clientID ?? "-")\t\(host.name)\t\(host.host):\(host.port)\t\(host.mac ?? "-")")
+            let reachable = host.hosts.first(where: { canReach(host: $0, port: host.port) }) ?? host.host
+            puts("\(host.clientID ?? "-")\t\(host.name)\t\(reachable):\(host.port)\t\(host.mac ?? "-")")
         }
         return 0
     }

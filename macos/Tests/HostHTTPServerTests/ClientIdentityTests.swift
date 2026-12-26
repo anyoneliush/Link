@@ -43,12 +43,14 @@ final class ClientIdentityTests: XCTestCase {
             port: 7444,
             mac: "AA:BB:CC:DD:EE:FF",
             broadcast: "192.168.1.255",
-            clientID: "A1B2C3D4"
+            clientID: "A1B2C3D4",
+            addresses: ["192.168.1.20", "10.0.0.8", "192.168.1.20", "bad"]
         )
         let decoded = txt.mapValues { String(decoding: $0, as: UTF8.self) }
         XCTAssertEqual(decoded["id"], "a1b2c3d4")
         XCTAssertEqual(decoded["mac"], "AA:BB:CC:DD:EE:FF")
         XCTAssertEqual(decoded["broadcast"], "192.168.1.255")
+        XCTAssertEqual(decoded["addresses"], "192.168.1.20,10.0.0.8")
         XCTAssertNil(decoded["token"])
     }
 }

@@ -66,7 +66,7 @@ lk wkc <client-id|name|mac>
 
 Each device persists a random 8-hex-character `clientId` in `settings.json`. It is printed by `lk status`, advertised in the `id` mDNS TXT field, cached with wake data, and accepted by `lk cc`/`lk wkc`.
 
-`lk ls` uses Bonjour/mDNS (`_link._tcp`, plus legacy `_tailremote._tcp` service entries during migration) and caches LAN wake data for `lk wkc`. Access codes are never advertised. `lk cc` only opens or prints the URL; authentication is not yet specified and remains in the browser/login flow. `lk wkc` sends a magic packet by cached/discovered client ID, name, or by MAC. Bare `lk` exits after reporting status when Link is already running, and otherwise follows the normal GUI launch path.
+`lk ls` uses Bonjour/mDNS (`_link._tcp`, plus legacy `_tailremote._tcp` service entries during migration), reads the host's full comma-separated `addresses` TXT list, probes candidates for reachability, and caches LAN wake data for `lk wkc`. Access codes are never advertised and client ID is not authentication. `lk cc` only opens or prints the URL; authentication is not yet specified and remains in the browser/login flow. `lk wkc` sends a magic packet by cached/discovered client ID, name, or by MAC. Bare `lk` exits after reporting status when Link is already running, and otherwise follows the normal GUI launch path.
 
 ## End-to-end tests
 

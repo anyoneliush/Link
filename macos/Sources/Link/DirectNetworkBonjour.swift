@@ -13,6 +13,7 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         let mac: String?
         let broadcast: String?
         let clientID: String?
+        let addresses: [String]
     }
 
     private let lock = NSLock()
@@ -35,7 +36,8 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         url: String? = nil,
         mac: String? = nil,
         broadcast: String? = nil,
-        clientID: String? = nil
+        clientID: String? = nil,
+        addresses: [String] = []
     ) -> [String: Data] {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayName = trimmedName.isEmpty ? "Mac" : trimmedName
@@ -72,17 +74,26 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         if let clientID, let normalized = ClientIdentity.normalize(clientID) {
             txt["id"] = Data(normalized.utf8)
         }
+        let validAddresses = addresses.filter { WakeOnLAN.parseIPv4($0) != nil }
+        let uniqueAddresses = validAddresses.reduce(into: [String]()) { result, value in
+            if !result.contains(value) { result.append(value) }
+        }
+        if !uniqueAddresses.isEmpty {
+            txt["addresses"] = Data(uniqueAddresses.joined(separator: ",").utf8)
+        }
         return txt
     }
 
     func sync(directPort: UInt16?) {
         if let directPort, directPort > 0 {
             let wakeInterface = WakeOnLAN.activeLANInterfaces().first
+            let addresses = DirectNetwork.interfaces().map(\.address)
             start(
                 port: directPort,
                 mac: wakeInterface?.mac,
                 broadcast: wakeInterface?.broadcast,
-                clientID: SettingsStore.loadClientID()
+                clientID: SettingsStore.loadClientID(),
+                addresses: addresses
             )
             return
         }
@@ -97,7 +108,8 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         url: String? = nil,
         mac: String? = nil,
         broadcast: String? = nil,
-        clientID: String? = nil
+        clientID: String? = nil,
+        addresses: [String] = []
     ) {
         guard port > 0 else {
             stop()
@@ -110,6 +122,10 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         let trimmedURL = url?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedURL = (trimmedURL?.isEmpty == false) ? trimmedURL : nil
         let resolvedHost = resolvedURL == nil ? (host ?? DirectNetwork.interfaces().first?.address) : nil
+        var seenAddresses: [String] = []
+        for value in (resolvedURL == nil ? addresses : []) where WakeOnLAN.parseIPv4(value) != nil && !seenAddresses.contains(value) {
+            seenAddresses.append(value)
+        }
         let nextConfig = AdvertisedConfig(
             name: displayName,
             host: resolvedHost,
@@ -118,7 +134,8 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
             url: resolvedURL,
             mac: resolvedURL == nil ? mac : nil,
             broadcast: resolvedURL == nil ? broadcast : nil,
-            clientID: resolvedURL == nil ? ClientIdentity.normalize(clientID) : nil
+            clientID: resolvedURL == nil ? ClientIdentity.normalize(clientID) : nil,
+            addresses: seenAddresses
         )
 
         lock.lock()
@@ -139,7 +156,8 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
                 url: resolvedURL,
                 mac: resolvedURL == nil ? mac : nil,
                 broadcast: resolvedURL == nil ? broadcast : nil,
-                clientID: resolvedURL == nil ? ClientIdentity.normalize(clientID) : nil
+                clientID: resolvedURL == nil ? ClientIdentity.normalize(clientID) : nil,
+                addresses: seenAddresses
             )
         )
 
