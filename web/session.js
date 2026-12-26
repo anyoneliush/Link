@@ -53,6 +53,24 @@ export function initSession({
   let autoReconnectStartedAt = 0;
   let pendingReconnect = false;
   let suppressAutoReconnect = false;
+  let heartbeatTimer = null;
+
+  const stopHeartbeat = () => {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
+  const startHeartbeat = () => {
+    if (heartbeatTimer !== null) return;
+    const beat = () => {
+      api('/api/session/heartbeat', 'POST', {}).catch((error) => {
+        if (error?.status === 401 || error?.authRequired) stopHeartbeat();
+      });
+    };
+    beat();
+    heartbeatTimer = setInterval(beat, 10000);
+  };
   let startupRecoveryAttempts = 0;
   let hevcAutoFallback = false;
   const hevcTracker = createHevcFallbackTracker();
@@ -149,6 +167,7 @@ export function initSession({
   }
 
   function retire(session, { pageExit = false, deleteRemote = true } = {}) {
+    stopHeartbeat();
     if (!session) return;
     const id = session.id;
     session.id = null;
@@ -496,6 +515,7 @@ export function initSession({
         lastConnState = pc.connectionState || 'none';
         lastIceState = pc.iceConnectionState || lastIceState;
         if (pc.connectionState === 'connected') {
+          startHeartbeat();
           clearAutoReconnect(true);
           if (!video.srcObject && stream.getVideoTracks().length > 0) video.srcObject = stream;
           ensureVideoPlaying();
@@ -504,6 +524,7 @@ export function initSession({
           jb.start();
           presentationWatchdog.start();
         } else if (pc.connectionState === 'disconnected') {
+          stopHeartbeat();
           jb.stop();
           presentationWatchdog.stop();
           snapshotRtcStats(pc);
@@ -514,6 +535,7 @@ export function initSession({
             scheduleAutoReconnect(t('conn.lost'));
           }, 1500);
         } else if (pc.connectionState === 'failed') {
+          stopHeartbeat();
           jb.stop();
           presentationWatchdog.stop();
           snapshotRtcStats(pc);
@@ -526,6 +548,8 @@ export function initSession({
               error: `PeerConnection failed (ice=${pc.iceConnectionState || 'unknown'})`,
             });
           }
+        } else if (pc.connectionState === 'closed') {
+          stopHeartbeat();
         }
       };
       const transceiver = pc.addTransceiver('video', { direction: 'recvonly' });

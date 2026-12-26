@@ -29,6 +29,7 @@ final class HostController {
     private var directListening = false
     var directError: String?
     var onDirectConfigChanged: ((DirectNetworkConfig, @escaping @MainActor (Error?) -> Void) -> Void)?
+    var onDirectTokenAdopted: (() -> Void)?
     private var directUpdating = false
     private var directWaiters: [@MainActor () -> Void] = []
     var restoreTask: Task<Void, Never>?
@@ -125,6 +126,17 @@ final class HostController {
             let next = directWaiters.removeFirst()
             next()
         }
+    }
+
+    /// Persist a one-time token rotated by the Direct auth handler without restarting the listener.
+    func adoptRotatedDirectToken(_ next: DirectNetworkConfig) throws {
+        guard directConfig.enabled, next.enabled, next.port == directConfig.port else {
+            throw PlatformError("Direct Network changed while authenticating.", status: 409)
+        }
+        try SettingsStore.saveDirectNetwork(next)
+        directConfig = next
+        directError = nil
+        onDirectTokenAdopted?()
     }
 
     private func runUpdateDirect(

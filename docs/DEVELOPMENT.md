@@ -66,7 +66,14 @@ lk wkc <client-id|name|mac>
 
 Each device persists a random 8-hex-character `clientId` in `settings.json`. It is printed by `lk status`, advertised in the `id` mDNS TXT field, cached with wake data, and accepted by `lk cc`/`lk wkc`.
 
-`lk ls` uses Bonjour/mDNS (`_link._tcp`, plus legacy `_tailremote._tcp` service entries during migration), reads the host's full comma-separated `addresses` TXT list, and ranks candidates by whether they share a subnet with a local Direct interface (netmask-aware, in local-interface preference order). It verifies candidates by requesting `/` and requiring a 200 Link landing page. It does not fall back to a remote LAN range reachable through a third overlay node when same-subnet candidates exist. Wake data is cached for `lk wkc`. Access codes are never advertised and client ID is not authentication. `lk cc` only opens or prints the URL; authentication is not yet specified and remains in the browser/login flow. `lk wkc` sends a magic packet by cached/discovered client ID, name, or by MAC. Bare `lk` exits after reporting status when Link is already running, and otherwise follows the normal GUI launch path.
+`lk ls` uses Bonjour/mDNS (`_link._tcp`, plus legacy `_tailremote._tcp` service entries during migration), reads the host's full comma-separated `addresses` TXT list, and ranks candidates by whether they share a subnet with a local Direct interface (netmask-aware, in local-interface preference order). It verifies candidates by requesting `/` and requiring a 200 Link landing page. It does not fall back to a remote LAN range reachable through a third overlay node when same-subnet candidates exist. Wake data is cached for `lk wkc`. Access tokens are never advertised and client ID is not authentication.
+
+Direct authentication (macOS implementation, scheme A):
+
+- `GET /?token=<code>` (canonical; legacy `/t/<code>` and `/T/<code>` aliases) or `POST /api/auth` with `{"token":"..."}` accepts the current one-time token, rotates it immediately, persists it, and redirects/issues a random `link_session` cookie.
+- Sessions live in host memory and are independent of the token. Browsers POST `/api/session/heartbeat` while a remote WebRTC connection is active; no fixed session lifetime applies while heartbeats continue. When heartbeats stop, the session can be reused for five minutes, then expires. Manual token rotation, disabling Direct, and host restart clear sessions.
+- `lk cc` (without `--print`) calls `POST /api/connect/request`, which makes a running Link GUI show a macOS notification with **同意 / 拒绝**. `GET /api/connect/status?request=...` waits for approval; approval yields a single-use grant that `lk cc` opens as `/?token=<grant>`. The grant is independent of the rotating token. Headless mode or denied notification permission returns unavailable, so `lk cc` falls back to the login page.
+- Fixed password/HTTPS support is deferred until TLS is implemented; no `password` config is accepted yet.
 
 ## End-to-end tests
 

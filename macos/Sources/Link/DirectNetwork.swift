@@ -271,16 +271,11 @@ enum DirectNetwork {
     }
 
     static func shareURL(ip: String, port: UInt16, token: String) -> String {
-        if DirectNetworkConfig.isShortToken(token) {
-            return "http://\(ip):\(port)/t/\(token)"
-        }
-        return "http://\(ip):\(port)/?token=\(token)"
+        let encoded = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
+        return "http://\(ip):\(port)/?token=\(encoded)"
     }
 
     static func qrURL(ip: String, port: UInt16, token: String) -> String {
-        if DirectNetworkConfig.isShortToken(token) {
-            return "HTTP://\(ip):\(port)/T/\(token)"
-        }
         return shareURL(ip: ip, port: port, token: token)
     }
 

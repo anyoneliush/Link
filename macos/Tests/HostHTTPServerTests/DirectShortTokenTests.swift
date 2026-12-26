@@ -86,6 +86,11 @@ final class DirectShortTokenTests: XCTestCase {
         return try client.response()
     }
 
+    private func cookieHeader(_ response: WireResponse) -> String? {
+        guard let raw = response.headers["set-cookie"] else { return nil }
+        return raw.split(separator: ";", maxSplits: 1).first.map(String.init)
+    }
+
     func testShortTokenGenerationAndURLHelpers() {
         let alphabet = Set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
         for _ in 0..<64 {
@@ -97,11 +102,11 @@ final class DirectShortTokenTests: XCTestCase {
 
         XCTAssertEqual(
             DirectNetwork.shareURL(ip: "192.168.100.100", port: 7444, token: "A3K9M7"),
-            "http://192.168.100.100:7444/t/A3K9M7"
+            "http://192.168.100.100:7444/?token=A3K9M7"
         )
         XCTAssertEqual(
             DirectNetwork.qrURL(ip: "192.168.100.100", port: 7444, token: "A3K9M7"),
-            "HTTP://192.168.100.100:7444/T/A3K9M7"
+            "http://192.168.100.100:7444/?token=A3K9M7"
         )
 
         let legacy = "0123456789abcdef0123456789abcdef"
@@ -124,50 +129,65 @@ final class DirectShortTokenTests: XCTestCase {
         guard let output = filter.outputImage else {
             return XCTFail("CIFilter.qrCodeGenerator returned nil")
         }
-        // CoreImage includes a 1-module quiet zone around the 25x25 Version 2 matrix -> 27x27.
-        XCTAssertEqual(Int(output.extent.width), 27)
-        XCTAssertEqual(Int(output.extent.height), 27)
+        // The canonical /?token= URL needs a 29x29 Version 3 matrix plus a 1-module quiet zone -> 31x31.
+        XCTAssertEqual(Int(output.extent.width), 31)
+        XCTAssertEqual(Int(output.extent.height), 31)
     }
 
     func testShortPathBootstrapAndCrockfordNormalization() async throws {
         let directPort = try unusedPort()
         let token = "A0K1M7"
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: token))
-        let directOrigin = "http://127.0.0.1:\(directPort)"
 
-        // GET /T/<token> sets HttpOnly cookie and 302 redirects to /
-        let upper = try request("/T/\(token)", on: directPort)
+        // Canonical link is /?token=<token>; it consumes the token, rotates it, and redirects to /.
+        let upper = try request("/?token=\(token)&other=value", on: directPort)
         XCTAssertEqual(upper.status, 302)
         XCTAssertEqual(upper.headers["location"], "/")
         XCTAssertEqual(upper.headers["referrer-policy"], "no-referrer")
-        let upperCookie = upper.headers["set-cookie"] ?? ""
-        XCTAssertTrue(upperCookie.contains("tr_direct=\(token)"))
-        XCTAssertTrue(upperCookie.contains("Max-Age=31536000"))
-        XCTAssertTrue(upperCookie.contains("HttpOnly"))
+        let firstCookie = try XCTUnwrap(cookieHeader(upper))
+        XCTAssertTrue(firstCookie.hasPrefix("link_session="))
+        XCTAssertFalse(firstCookie.contains("tr_direct="))
+        XCTAssertFalse(firstCookie.contains(token))
+        XCTAssertTrue((upper.headers["set-cookie"] ?? "").contains("HttpOnly"))
+        XCTAssertTrue((upper.headers["set-cookie"] ?? "").contains("Max-Age=31536000"))
+        let rotated = await server.directConfig.token
+        XCTAssertNotEqual(rotated, token)
+        XCTAssertTrue(DirectNetworkConfig.isShortToken(rotated))
 
-        // GET /t/<normalized> (lowercase + hyphen + o->0, l->1) sets canonical cookie and 302 redirects to /
-        let lower = try request("/t/ao-klm7", on: directPort)
-        XCTAssertEqual(lower.status, 302)
-        XCTAssertEqual(lower.headers["location"], "/")
-        XCTAssertTrue((lower.headers["set-cookie"] ?? "").contains("tr_direct=\(token)"))
-
-        // POST /api/auth accepts normalized Crockford input (spaces, hyphen, o->0, i/l->1)
-        for variant in ["a0k-1m7", " aok im7 ", "AOKLM7", "a0k1m7"] {
-            let auth = try request(
-                "/api/auth",
-                method: "POST",
-                headers: ["Origin": directOrigin],
-                body: Data("{\"token\":\"\(variant)\"}".utf8),
-                on: directPort
-            )
-            XCTAssertEqual(auth.status, 200, "variant \(variant) should authenticate")
-            XCTAssertTrue((auth.headers["set-cookie"] ?? "").contains("tr_direct=\(token)"))
-        }
-
-        // Resulting cookie authenticates /api/state
-        let state = try request("/api/state", headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
+        let state = try request("/api/state", headers: ["Cookie": firstCookie], on: directPort)
         XCTAssertEqual(state.status, 200)
         XCTAssertEqual(state.json["direct"] as? Bool, true)
+
+        // Reusing the consumed token cannot authenticate.
+        let replay = try request("/?token=\(token)", on: directPort)
+        XCTAssertEqual(replay.status, 200)
+        XCTAssertNil(replay.headers["set-cookie"])
+
+        // Legacy /t/ alias still consumes the current token, but never exposes it in the cookie.
+        let second = try request("/t/\(rotated.lowercased())", on: directPort)
+        XCTAssertEqual(second.status, 302)
+        let secondCookie = try XCTUnwrap(cookieHeader(second))
+        XCTAssertTrue(secondCookie.hasPrefix("link_session="))
+        XCTAssertFalse(secondCookie.contains(rotated))
+        let state2 = try request("/api/state", headers: ["Cookie": secondCookie], on: directPort)
+        XCTAssertEqual(state2.status, 200)
+
+        // POST /api/auth accepts normalized Crockford input and rotates the token again.
+        let current = await server.directConfig.token
+        let auth = try request(
+            "/api/auth",
+            method: "POST",
+            headers: ["Origin": "http://127.0.0.1:\(directPort)"],
+            body: Data("{\"token\":\" \(current.lowercased()) \"}".utf8),
+            on: directPort
+        )
+        XCTAssertEqual(auth.status, 200)
+        let authCookie = try XCTUnwrap(cookieHeader(auth))
+        XCTAssertTrue(authCookie.hasPrefix("link_session="))
+        let afterAuthToken = await server.directConfig.token
+        XCTAssertNotEqual(afterAuthToken, current)
+        let state3 = try request("/api/state", headers: ["Cookie": authCookie], on: directPort)
+        XCTAssertEqual(state3.status, 200)
     }
 
     func testLegacyHexTokenRemainsExactAndCompatible() async throws {
@@ -176,11 +196,7 @@ final class DirectShortTokenTests: XCTestCase {
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: legacy))
         let directOrigin = "http://127.0.0.1:\(directPort)"
 
-        let bootstrap = try request("/?token=\(legacy)", on: directPort)
-        XCTAssertEqual(bootstrap.status, 200)
-        XCTAssertTrue((bootstrap.headers["set-cookie"] ?? "").contains("tr_direct=\(legacy)"))
-
-        // Legacy tokens must NOT be Crockford-normalized (uppercase/hyphenated should fail).
+        // Legacy tokens must NOT be Crockford-normalized (uppercase should fail).
         let wrong = try request(
             "/api/auth",
             method: "POST",
@@ -189,6 +205,20 @@ final class DirectShortTokenTests: XCTestCase {
             on: directPort
         )
         XCTAssertEqual(wrong.status, 401)
+        let unchangedToken = await server.directConfig.token
+        XCTAssertEqual(unchangedToken, legacy)
+
+        let bootstrap = try request("/?token=\(legacy)", on: directPort)
+        XCTAssertEqual(bootstrap.status, 302)
+        let cookie = try XCTUnwrap(cookieHeader(bootstrap))
+        XCTAssertTrue(cookie.hasPrefix("link_session="))
+        XCTAssertFalse(cookie.contains(legacy))
+        let rotatedLegacy = await server.directConfig.token
+        XCTAssertTrue(DirectNetworkConfig.isShortToken(rotatedLegacy))
+
+        let replay = try request("/?token=\(legacy)", on: directPort)
+        XCTAssertEqual(replay.status, 200)
+        XCTAssertNil(replay.headers["set-cookie"])
     }
 
     func testRateLimitReturns429WithRetryAfterAndResetsOnRotationOrSuccess() async throws {
@@ -197,7 +227,7 @@ final class DirectShortTokenTests: XCTestCase {
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: token))
         let directOrigin = "http://127.0.0.1:\(directPort)"
 
-        // 4 wrong attempts + 1 success clears failure state
+        // Four wrong attempts, then one successful token login clears the failure counter and rotates the token.
         for _ in 0..<4 {
             let r = try request(
                 "/api/auth",
@@ -216,8 +246,11 @@ final class DirectShortTokenTests: XCTestCase {
             on: directPort
         )
         XCTAssertEqual(ok.status, 200)
+        XCTAssertNotNil(cookieHeader(ok))
+        let current = await server.directConfig.token
+        XCTAssertNotEqual(current, token)
 
-        // 5 consecutive wrong attempts across /api/auth and /T/ trigger 429 with Retry-After
+        // Five consecutive wrong attempts across /api/auth and legacy path trigger 429 with Retry-After.
         for i in 0..<5 {
             if i < 3 {
                 let r = try request(
@@ -229,33 +262,33 @@ final class DirectShortTokenTests: XCTestCase {
                 )
                 XCTAssertEqual(r.status, 401)
             } else {
-                let r = try request("/T/WRONG2", on: directPort)
+                let r = try request("/t/WRONG2", on: directPort)
                 XCTAssertEqual(r.status, 302)
                 XCTAssertNil(r.headers["set-cookie"])
             }
         }
-
         let limitedAuth = try request(
             "/api/auth",
             method: "POST",
             headers: ["Origin": directOrigin],
-            body: Data("{\"token\":\"\(token)\"}".utf8),
+            body: Data("{\"token\":\"\(current)\"}".utf8),
             on: directPort
         )
         XCTAssertEqual(limitedAuth.status, 429)
         let retryAfter = Int(limitedAuth.headers["retry-after"] ?? "") ?? 0
         XCTAssertTrue((1...60).contains(retryAfter), "expected Retry-After in 1...60, got \(retryAfter)")
-
-        let limitedPath = try request("/T/\(token)", on: directPort)
+        let limitedPath = try request("/?token=\(current)", on: directPort)
         XCTAssertEqual(limitedPath.status, 429)
         XCTAssertNotNil(limitedPath.headers["retry-after"])
 
-        // Token rotation clears rate-limit state immediately
+        // Explicit rotation clears failure state immediately.
         let rotated = "B4M8N2"
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: rotated))
-        let afterRotate = try request("/T/\(rotated)", on: directPort)
+        let afterRotate = try request("/?token=\(rotated)", on: directPort)
         XCTAssertEqual(afterRotate.status, 302)
-        XCTAssertTrue((afterRotate.headers["set-cookie"] ?? "").contains("tr_direct=\(rotated)"))
+        let cookie = try XCTUnwrap(cookieHeader(afterRotate))
+        XCTAssertTrue(cookie.hasPrefix("link_session="))
+        XCTAssertFalse(cookie.contains(rotated))
     }
 
     func testPerIPRateLimitIsolationAcrossDistinctClientIPs() async throws {
@@ -266,60 +299,87 @@ final class DirectShortTokenTests: XCTestCase {
         let token = "C5N7P3"
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: token))
 
+        let login = try request("/?token=\(token)", host: "127.0.0.1", on: directPort)
+        XCTAssertEqual(login.status, 302)
+        let cookie = try XCTUnwrap(cookieHeader(login))
+        XCTAssertTrue(cookie.hasPrefix("link_session="))
+
         // 5 failures from 127.0.0.1 rate-limit 127.0.0.1 only.
-        for _ in 0..<5 {
-            let r = try request("/T/WRONG1", host: "127.0.0.1", on: directPort)
-            XCTAssertEqual(r.status, 302)
-            XCTAssertNil(r.headers["set-cookie"])
+        for attempt in 0..<5 {
+            let r = try request("/api/state", host: "127.0.0.1", headers: ["Cookie": "link_session=WRONG"], on: directPort)
+            XCTAssertEqual(r.status, attempt < 4 ? 401 : 429)
         }
-
-        let limitedSelf = try request("/T/\(token)", host: "127.0.0.1", on: directPort)
+        let limitedSelf = try request("/api/state", host: "127.0.0.1", headers: ["Cookie": cookie], on: directPort)
         XCTAssertEqual(limitedSelf.status, 429)
-        let retryAfter = Int(limitedSelf.headers["retry-after"] ?? "") ?? 0
-        XCTAssertTrue((1...60).contains(retryAfter))
+        XCTAssertNotNil(limitedSelf.headers["retry-after"])
 
-        // Offending IP is also blocked during cooldown even with the valid cookie.
-        let limitedSelfCookie = try request("/api/state", host: "127.0.0.1", headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
-        XCTAssertEqual(limitedSelfCookie.status, 429)
-
-        // Distinct client IP with a valid cookie or fresh login is unaffected.
-        let okAltCookie = try request("/api/state", host: altIP, headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
+        // A distinct client IP can still use the same session and log in with the current token.
+        let okAltCookie = try request("/api/state", host: altIP, headers: ["Cookie": cookie], on: directPort)
         XCTAssertEqual(okAltCookie.status, 200)
-        let okAlt = try request("/T/\(token)", host: altIP, on: directPort)
+        let current = await server.directConfig.token
+        let okAlt = try request("/?token=\(current)", host: altIP, on: directPort)
         XCTAssertEqual(okAlt.status, 302)
-        XCTAssertTrue((okAlt.headers["set-cookie"] ?? "").contains("tr_direct=\(token)"))
+        XCTAssertTrue((cookieHeader(okAlt) ?? "").hasPrefix("link_session="))
     }
 
     func testCookieGuessesTriggerRateLimitAndBlockEvenValidCookieDuringCooldown() async throws {
         let directPort = try unusedPort()
         let token = "D6P8R4"
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: token))
+        let login = try request("/?token=\(token)", on: directPort)
+        let cookie = try XCTUnwrap(cookieHeader(login))
 
         // First 4 wrong cookie guesses return 401 and clear the stale cookie.
         for i in 1...4 {
-            let r = try request("/api/status", headers: ["Cookie": "tr_direct=BAD00\(i)"], on: directPort)
+            let r = try request("/api/status", headers: ["Cookie": "link_session=BAD00\(i)"], on: directPort)
             XCTAssertEqual(r.status, 401)
             let sc = r.headers["set-cookie"] ?? ""
-            XCTAssertTrue(sc.contains("tr_direct=;"), "stale cookie should be cleared on 401, got: \(sc)")
+            XCTAssertTrue(sc.contains("link_session=;"), "stale cookie should be cleared on 401, got: \(sc)")
             XCTAssertTrue(sc.contains("Max-Age=0"), "stale cookie clear should include Max-Age=0, got: \(sc)")
         }
 
         // 5th wrong cookie guess trips the threshold and returns 429 with Retry-After + cookie clear.
-        let fifth = try request("/api/status", headers: ["Cookie": "tr_direct=BAD005"], on: directPort)
+        let fifth = try request("/api/status", headers: ["Cookie": "link_session=BAD005"], on: directPort)
         XCTAssertEqual(fifth.status, 429)
         let retryFifth = Int(fifth.headers["retry-after"] ?? "") ?? 0
         XCTAssertTrue((1...60).contains(retryFifth))
         XCTAssertTrue((fifth.headers["set-cookie"] ?? "").contains("Max-Age=0"))
 
-        // 6th request from the same IP carrying the valid cookie is also rejected with 429 during cooldown.
-        let validDuringCooldown = try request("/api/status", headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
+        // A valid session cookie from the same IP is also rejected with 429 during cooldown.
+        let validDuringCooldown = try request("/api/status", headers: ["Cookie": cookie], on: directPort)
         XCTAssertEqual(validDuringCooldown.status, 429)
-        let retrySixth = Int(validDuringCooldown.headers["retry-after"] ?? "") ?? 0
-        XCTAssertTrue((1...60).contains(retrySixth))
 
         // Unauthenticated GET / with NO cookie still loads the login page normally.
         let loginPage = try request("/", on: directPort)
         XCTAssertEqual(loginPage.status, 200)
+    }
+
+    func testSessionHeartbeatKeepsSessionAliveAndFiveMinuteDisconnectExpiresIt() async throws {
+        let directPort = try unusedPort()
+        let token = "E7Q9S5"
+        try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: token))
+        let origin = "http://127.0.0.1:\(directPort)"
+        let login = try request("/?token=\(token)", on: directPort)
+        let cookie = try XCTUnwrap(cookieHeader(login))
+
+        let beat = try request("/api/session/heartbeat", method: "POST", headers: ["Cookie": cookie, "Origin": origin], body: Data("{}".utf8), on: directPort)
+        XCTAssertEqual(beat.status, 200)
+        XCTAssertEqual(beat.json["ok"] as? Bool, true)
+        XCTAssertEqual(try request("/api/state", headers: ["Cookie": cookie], on: directPort).status, 200)
+
+        // Inside the five-minute grace window, the same cookie still works and heartbeat resumes it.
+        await server.expireDirectSessions(now: Date().addingTimeInterval(299))
+        XCTAssertEqual(try request("/api/state", headers: ["Cookie": cookie], on: directPort).status, 200)
+        let beatAgain = try request("/api/session/heartbeat", method: "POST", headers: ["Cookie": cookie, "Origin": origin], body: Data("{}".utf8), on: directPort)
+        XCTAssertEqual(beatAgain.status, 200)
+
+        // More than five minutes without a live-connection heartbeat invalidates the session.
+        await server.expireDirectSessions(now: Date().addingTimeInterval(301))
+        let expired = try request("/api/state", headers: ["Cookie": cookie], on: directPort)
+        XCTAssertEqual(expired.status, 401)
+        XCTAssertTrue((expired.headers["set-cookie"] ?? "").contains("Max-Age=0"))
+        let expiredBeat = try request("/api/session/heartbeat", method: "POST", headers: ["Cookie": cookie, "Origin": origin], body: Data("{}".utf8), on: directPort)
+        XCTAssertEqual(expiredBeat.status, 401)
     }
 
     func testSettingsStoreEnforcesAndRepairsPrivatePermissions() throws {

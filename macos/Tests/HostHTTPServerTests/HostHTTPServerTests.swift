@@ -368,27 +368,32 @@ final class HostHTTPServerTests: XCTestCase {
         let directPort = try unusedPort()
         try await direct(directPort)
         let bootstrap = try request("/?token=\(secret)&other=value", on: directPort)
-        XCTAssertEqual(bootstrap.status, 200)
+        XCTAssertEqual(bootstrap.status, 302)
+        XCTAssertEqual(bootstrap.headers["location"], "/")
         XCTAssertEqual(bootstrap.headers["referrer-policy"], "no-referrer")
         XCTAssertEqual(bootstrap.headers["cache-control"], "no-store")
-        let cookie = try XCTUnwrap(bootstrap.headers["set-cookie"])
-        XCTAssertTrue(cookie.contains("tr_direct=\(secret)"))
-        XCTAssertTrue(cookie.contains("HttpOnly"))
-        XCTAssertTrue(cookie.contains("SameSite=Lax"))
+        let cookieHeader = try XCTUnwrap(bootstrap.headers["set-cookie"])
+        XCTAssertTrue(cookieHeader.contains("link_session="))
+        XCTAssertFalse(cookieHeader.contains(secret))
+        XCTAssertTrue(cookieHeader.contains("HttpOnly"))
+        XCTAssertTrue(cookieHeader.contains("SameSite=Lax"))
+        let cookie = try XCTUnwrap(cookieHeader.split(separator: ";", maxSplits: 1).first.map(String.init))
         let denied = try request("/api/state", on: directPort)
         XCTAssertEqual(denied.status, 401)
         XCTAssertEqual(denied.json["authRequired"] as? Bool, true)
-        let authenticated = try request("/api/state", headers: ["cookie": "other=a; tr_direct=\(secret)", "x-forwarded-for": "203.0.113.5"], on: directPort)
+        let authenticated = try request("/api/state", headers: ["cookie": "other=a; \(cookie)", "x-forwarded-for": "203.0.113.5"], on: directPort)
         XCTAssertEqual(authenticated.status, 200)
         XCTAssertEqual(authenticated.json["direct"] as? Bool, true)
         XCTAssertEqual(authenticated.json["local"] as? Bool, false)
         XCTAssertEqual(authenticated.json["clientIP"] as? String, "127.0.0.1")
-        XCTAssertEqual(authenticated.json["token"] as? String, secret)
+        let rotated = await server.directConfig.token
+        XCTAssertNotEqual(rotated, secret)
+        XCTAssertEqual(authenticated.json["token"] as? String, rotated)
         let directOrigin = "http://127.0.0.1:\(directPort)"
-        for headers in [["Cookie": "tr_direct=\(secret)"], ["Cookie": "tr_direct=\(secret)", "Origin": "http://wrong.test"]] {
+        for headers in [["Cookie": cookie], ["Cookie": cookie, "Origin": "http://wrong.test"]] {
             XCTAssertEqual(try request("/api/offer", method: "POST", headers: headers, on: directPort).status, 403)
         }
-        let auth = try request("/api/auth", method: "POST", headers: ["origin": directOrigin], body: Data("{\"token\":\"\(secret)\"}".utf8), on: directPort)
+        let auth = try request("/api/auth", method: "POST", headers: ["origin": directOrigin], body: Data("{\"token\":\"\(rotated)\"}".utf8), on: directPort)
         XCTAssertEqual(auth.status, 200)
         XCTAssertNotNil(auth.headers["set-cookie"])
     }
@@ -405,7 +410,8 @@ final class HostHTTPServerTests: XCTestCase {
             XCTAssertEqual(response.status, 401)
             XCTAssertEqual(response.json["authRequired"] as? Bool, true)
         }
-        let cookie = "tr_direct=\(secret)"
+        let login = try request("/?token=\(secret)", on: directPort)
+        let cookie = try XCTUnwrap(login.headers["set-cookie"]?.split(separator: ";").first.map(String.init))
         XCTAssertEqual(try request("/api/files/upload", method: "POST", headers: ["Cookie": cookie], on: directPort).status, 403)
         let uploaded = try request("/api/files/upload", method: "POST", headers: [
             "cookie": cookie, "origin": directOrigin, "x-filename": "direct.bin"
@@ -496,8 +502,12 @@ final class HostHTTPServerTests: XCTestCase {
         let firstPort = try unusedPort()
         try await direct(firstPort)
         XCTAssertEqual(try request(on: firstPort).status, 200)
+        let login = try request("/?token=\(secret)", on: firstPort)
+        let cookie = try XCTUnwrap(login.headers["set-cookie"]?.split(separator: ";").first.map(String.init))
+        XCTAssertTrue(cookie.hasPrefix("link_session="))
         let secondPort = try unusedPort()
-        try await direct(secondPort)
+        let currentToken = await server.directConfig.token
+        try await server.configureDirect(DirectNetworkConfig(enabled: true, port: secondPort, token: currentToken))
         XCTAssertEqual(try request(on: secondPort).status, 200)
         XCTAssertThrowsError(try TCPClient(port: firstPort))
         let (occupiedFD, occupiedPort) = try reservePort()
@@ -506,10 +516,14 @@ final class HostHTTPServerTests: XCTestCase {
             try await server.configureDirect(DirectNetworkConfig(enabled: true, port: occupiedPort, token: "replacement-token"))
             XCTFail("configuring an occupied port must throw")
         } catch {}
-        XCTAssertEqual(try request("/api/state", headers: ["Cookie": "tr_direct=\(secret)"], on: secondPort).status, 200)
-        XCTAssertEqual(try request("/api/state", headers: ["Cookie": "tr_direct=replacement-token"], on: secondPort).status, 401)
+        let stillAuthed = try request("/api/state", headers: ["Cookie": cookie], on: secondPort)
+        XCTAssertEqual(stillAuthed.status, 200)
+        XCTAssertEqual(try request("/api/state", headers: ["Cookie": "link_session=replacement-token"], on: secondPort).status, 401)
         try await server.configureDirect(DirectNetworkConfig())
         XCTAssertThrowsError(try TCPClient(port: secondPort))
+        try await server.configureDirect(DirectNetworkConfig(enabled: true, port: secondPort, token: currentToken))
+        XCTAssertEqual(try request("/api/state", headers: ["Cookie": cookie], on: secondPort).status, 401)
+        try await server.configureDirect(DirectNetworkConfig())
         XCTAssertEqual(try request().status, 200)
     }
 
@@ -553,14 +567,21 @@ final class HostHTTPServerTests: XCTestCase {
     func testWrongEmptyAndRotatedDirectCookies() async throws {
         let directPort = try unusedPort()
         try await direct(directPort)
-        for cookie in ["tr_direct=wrong", "tr_direct="] {
+        let login = try request("/?token=\(secret)", on: directPort)
+        let oldCookie = try XCTUnwrap(login.headers["set-cookie"]?.split(separator: ";").first.map(String.init))
+        for cookie in ["link_session=wrong", "link_session="] {
             XCTAssertEqual(try request("/api/state", headers: ["Cookie": cookie], on: directPort).status, 401)
         }
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: "rotated-token"))
-        XCTAssertEqual(try request("/api/state", headers: ["Cookie": "tr_direct=\(secret)"], on: directPort).status, 401)
-        let response = try request("/api/state", headers: ["Cookie": "tr_direct=rotated-token"], on: directPort)
+        XCTAssertEqual(try request("/api/state", headers: ["Cookie": oldCookie], on: directPort).status, 401)
+        let relogin = try request("/?token=rotated-token", on: directPort)
+        XCTAssertEqual(relogin.status, 302)
+        let cookie = try XCTUnwrap(relogin.headers["set-cookie"]?.split(separator: ";").first.map(String.init))
+        let response = try request("/api/state", headers: ["Cookie": cookie], on: directPort)
         XCTAssertEqual(response.status, 200)
-        XCTAssertEqual(response.json["token"] as? String, "rotated-token")
+        let current = await server.directConfig.token
+        XCTAssertNotEqual(current, "rotated-token")
+        XCTAssertEqual(response.json["token"] as? String, current)
     }
 
     func testChunkedPrematureEOFCleansPartialFile() async throws {

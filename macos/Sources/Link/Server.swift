@@ -93,6 +93,14 @@ actor HostHTTPServer {
     private var directBoundPort: UInt16 = 0
     private var directGeneration: UInt64 = 0
     var authFailures: [String: [Date]] = [:]
+    struct DirectSession {
+        let id: String
+        var lastActive: Date
+    }
+    var directSessions: [String: DirectSession] = [:]
+    let directSessionGrace: TimeInterval
+    let directApprovalBroker: DirectApprovalBroker?
+    let onDirectTokenRotated: (@Sendable (DirectNetworkConfig) async throws -> Void)?
 
     private let webRoot: URL
     private let handler: Handler
@@ -149,7 +157,10 @@ actor HostHTTPServer {
         appleTouchIconProvider: (@Sendable () -> Data?)? = nil,
         pacer: HTTPTransferPacer = .shared,
         localKey: String = LocalKeyStore.generateKey(),
-        localKeyURL: URL? = nil
+        localKeyURL: URL? = nil,
+        directSessionGrace: TimeInterval = 300,
+        directApprovalBroker: DirectApprovalBroker? = nil,
+        onDirectTokenRotated: (@Sendable (DirectNetworkConfig) async throws -> Void)? = nil
     ) {
         self.pacer = pacer
         self.listener = TailHTTPServer(host: "127.0.0.1", port: port, pacer: pacer)
@@ -160,6 +171,9 @@ actor HostHTTPServer {
         self.appleTouchIconProvider = appleTouchIconProvider
         self.localKey = localKey
         self.localKeyURL = localKeyURL
+        self.directSessionGrace = directSessionGrace
+        self.directApprovalBroker = directApprovalBroker
+        self.onDirectTokenRotated = onDirectTokenRotated
     }
 
     private func syncAdvertiser() {
@@ -177,6 +191,8 @@ actor HostHTTPServer {
         stopped = true
         directGeneration &+= 1
         directConfig.enabled = false
+        directSessions.removeAll()
+        await directApprovalBroker?.revokeAll()
         await stopDirect()
         await listener.stop()
         if persistedLocalKey, let localKeyURL {
@@ -208,9 +224,14 @@ actor HostHTTPServer {
     func configureDirect(_ config: DirectNetworkConfig) async throws {
         directGeneration &+= 1
         let gen = directGeneration
+        let shouldRevoke = !config.enabled || config.token != directConfig.token
 
         if !config.enabled {
             directConfig = config
+            if shouldRevoke {
+                directSessions.removeAll()
+                await directApprovalBroker?.revokeAll()
+            }
             clearAllAuthFailures()
             await stopDirect()
             return
@@ -227,6 +248,10 @@ actor HostHTTPServer {
         let needsRestart = !listenerAlive || directConfig.port != config.port
         guard needsRestart else {
             directConfig = config
+            if shouldRevoke {
+                directSessions.removeAll()
+                await directApprovalBroker?.revokeAll()
+            }
             clearAllAuthFailures()
             directBoundPort = await directListener?.listeningPort ?? config.port
             guard gen == directGeneration else { return }
@@ -263,6 +288,10 @@ actor HostHTTPServer {
         directListener = newServer
         directTask = newTask
         directConfig = config
+        if shouldRevoke {
+            directSessions.removeAll()
+            await directApprovalBroker?.revokeAll()
+        }
         directBoundPort = boundPort
         clearAllAuthFailures()
         syncAdvertiser()

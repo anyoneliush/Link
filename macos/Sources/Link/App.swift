@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import Network
+import UserNotifications
 
 @main
 @MainActor
@@ -24,10 +25,83 @@ enum LinkApp {
     }
 }
 
+extension AppDelegate {
+    static let connectNotificationCategory = "LINK_CONNECT"
+    static let approveAction = "LINK_APPROVE"
+    static let denyAction = "LINK_DENY"
+
+    static func registerConnectNotificationCategory() {
+        let approve = UNNotificationAction(identifier: approveAction, title: "同意", options: [])
+        let deny = UNNotificationAction(identifier: denyAction, title: "拒绝", options: [])
+        let category = UNNotificationCategory(
+            identifier: connectNotificationCategory,
+            actions: [deny, approve],
+            intentIdentifiers: [],
+            options: []
+        )
+        UNUserNotificationCenter.current().setNotificationCategories([category])
+    }
+
+    func presentConnectNotification(_ info: DirectConnectRequest) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        var settings = await center.notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            settings = await center.notificationSettings()
+        }
+        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+            return false
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "Link 连接请求"
+        let idSuffix = info.clientID.map { " (\($0))" } ?? ""
+        content.body = "\(info.clientName)\(idSuffix) 请求连接"
+        content.sound = .default
+        content.categoryIdentifier = Self.connectNotificationCategory
+        content.userInfo = ["requestId": info.id]
+        let request = UNNotificationRequest(identifier: "link-connect-\(info.id)", content: content, trigger: nil)
+        do {
+            try await center.add(request)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let action = response.actionIdentifier
+        let requestID = response.notification.request.content.userInfo["requestId"] as? String
+        let broker = directApprovals
+        Task {
+            if let requestID {
+                if action == "LINK_APPROVE" {
+                    _ = await broker.approve(requestID)
+                } else if action == "LINK_DENY" {
+                    _ = await broker.deny(requestID)
+                }
+            }
+            completionHandler()
+        }
+    }
+}
+
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     private let host = HostController()
     private let updater: AppUpdater
+    let directApprovals = DirectApprovalBroker()
     var statusItem: NSStatusItem!
 
     init(updater: AppUpdater? = nil) {
@@ -69,6 +143,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let localKeyURL: URL? = LocalKeyStore.defaultURL
         #endif
         let headlessLaunch = CommandLine.arguments.contains("--headless")
+        #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
+        let interactiveApprovals = !headlessLaunch && !uiTestMode
+        #else
+        let interactiveApprovals = !headlessLaunch
+        #endif
+        if interactiveApprovals {
+            Self.registerConnectNotificationCategory()
+            Task { [weak self] in
+                guard let self else { return }
+                await self.directApprovals.setNotifier { [weak self] info in
+                    guard let self else { return false }
+                    return await self.presentConnectNotification(info)
+                }
+            }
+        }
         let loginLaunch = headlessLaunch || NSAppleEventManager.shared().currentAppleEvent?
             .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == AEKeyword(keyAELaunchedAsLogInItem)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -104,7 +193,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return (entry.url, entry.name)
                 }
             },
-            localKeyURL: localKeyURL
+            localKeyURL: localKeyURL,
+            directApprovalBroker: directApprovals,
+            onDirectTokenRotated: { [host] next in
+                try await MainActor.run { try host.adoptRotatedDirectToken(next) }
+            }
         )
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }
@@ -116,6 +209,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     await MainActor.run { done(error) }
                 }
             }
+        }
+        host.onDirectTokenAdopted = { [weak self] in
+            self?.mainWindow?.model.refreshLocal()
         }
         Task {
             do { try await server.run() }

@@ -310,11 +310,116 @@ enum LinkCLI {
             out(url.absoluteString)
             return 0
         }
-        guard NSWorkspace.shared.open(url) else {
-            return fail("Could not open " + url.absoluteString)
+        let approvedURL = requestInteractiveApproval(baseURL: url, clientLabel: target ?? "client")
+        let openURL = approvedURL ?? url
+        guard NSWorkspace.shared.open(openURL) else {
+            return fail("Could not open " + openURL.absoluteString)
         }
-        out("Opened " + url.absoluteString)
+        out("Opened " + openURL.absoluteString)
         return 0
+    }
+
+    /// Ask a running Link GUI on the target to approve this client. On approval the host
+    /// returns a single-use grant that is redeemed through the normal `?token=` bootstrap.
+    /// Headless/older hosts return unavailable; callers fall back to the ordinary login page.
+    static func requestInteractiveApproval(baseURL: URL, clientLabel: String) -> URL? {
+        guard let scheme = baseURL.scheme, let host = baseURL.host else { return nil }
+        let port = baseURL.port ?? Int(DirectNetworkConfig.defaultPort)
+        var requestComponents = URLComponents()
+        requestComponents.scheme = scheme
+        requestComponents.host = host
+        requestComponents.port = port
+        requestComponents.path = "/api/connect/request"
+        guard let requestURL = requestComponents.url else { return nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:]
+        // The host may wait for the first notification-permission prompt before scheduling.
+        config.timeoutIntervalForRequest = 30.0
+        config.timeoutIntervalForResource = 35.0
+        config.waitsForConnectivity = false
+
+        let clientID = SettingsStore.loadClientID()
+        let clientName = Host.current().localizedName ?? "Link client"
+        let body = try? JSONSerialization.data(withJSONObject: ["clientId": clientID, "name": clientName])
+
+        var requestResult: (requestID: String, expiresIn: Int)?
+        let requestLock = NSLock()
+        let requestDone = DispatchSemaphore(value: 0)
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        var post = URLRequest(url: requestURL)
+        post.httpMethod = "POST"
+        post.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        post.httpBody = body
+        session.dataTask(with: post) { data, response, _ in
+            defer { requestDone.signal() }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 202,
+                  let data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let id = obj["requestId"] as? String, !id.isEmpty else { return }
+            let expires = (obj["expiresIn"] as? Int) ?? 90
+            requestLock.lock()
+            requestResult = (id, max(1, min(expires, 90)))
+            requestLock.unlock()
+        }.resume()
+        _ = requestDone.wait(timeout: .now() + 35.0)
+        requestLock.lock()
+        let pending = requestResult
+        requestLock.unlock()
+        guard let pending else { return nil }
+
+        out("Waiting for \(clientLabel) to approve this connection...")
+        let deadline = Date().addingTimeInterval(TimeInterval(pending.expiresIn))
+        while Date() < deadline {
+            var statusComponents = URLComponents()
+            statusComponents.scheme = scheme
+            statusComponents.host = host
+            statusComponents.port = port
+            statusComponents.path = "/api/connect/status"
+            statusComponents.queryItems = [URLQueryItem(name: "request", value: pending.requestID)]
+            guard let statusURL = statusComponents.url else { return nil }
+
+            let pollConfig = URLSessionConfiguration.ephemeral
+            pollConfig.connectionProxyDictionary = [:]
+            pollConfig.timeoutIntervalForRequest = 1.5
+            pollConfig.timeoutIntervalForResource = 2.5
+            pollConfig.waitsForConnectivity = false
+            let pollSession = URLSession(configuration: pollConfig)
+            defer { pollSession.invalidateAndCancel() }
+            var pollResult: [String: Any]?
+            let lock = NSLock()
+            let done = DispatchSemaphore(value: 0)
+            pollSession.dataTask(with: statusURL) { data, response, _ in
+                defer { done.signal() }
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      let data,
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+                lock.lock()
+                pollResult = obj
+                lock.unlock()
+            }.resume()
+            _ = done.wait(timeout: .now() + 2.6)
+            lock.lock()
+            let state = pollResult
+            lock.unlock()
+            switch state?["status"] as? String {
+            case "approved":
+                guard let grant = state?["grant"] as? String, !grant.isEmpty else { return nil }
+                var approved = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+                approved?.queryItems = [URLQueryItem(name: "token", value: grant)]
+                return approved?.url
+            case "denied":
+                out("Connection request was denied.")
+                return nil
+            case "expired", "consumed":
+                return nil
+            default:
+                Thread.sleep(forTimeInterval: 0.4)
+            }
+        }
+        out("Approval request expired.")
+        return nil
     }
 
     /// Only treat an address as usable when its HTTP landing page actually identifies as Link.

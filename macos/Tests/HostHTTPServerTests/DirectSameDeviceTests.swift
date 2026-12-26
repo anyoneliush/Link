@@ -146,7 +146,10 @@ final class DirectSameDeviceTests: XCTestCase {
             port: 0,
             handler: { req in await host.handle(req) },
             createUpload: { _, _, _, _, _, _ in throw PlatformError("unused", status: 500) },
-            downloadLookup: { _ in nil }
+            downloadLookup: { _ in nil },
+            onDirectTokenRotated: { config in
+                await MainActor.run { host.directConfig = config }
+            }
         )
         server = srv
         runTask = Task { try await srv.run() }
@@ -160,12 +163,12 @@ final class DirectSameDeviceTests: XCTestCase {
             let unauth = try request("/api/status", hostHeader: forwardedHost, on: directPort)
             XCTAssertEqual(unauth.status, 401)
 
-            let page = try request("/?token=\(token)", hostHeader: forwardedHost, on: directPort)
-            XCTAssertEqual(page.status, 200)
-            let html = String(decoding: page.body, as: UTF8.self)
-            XCTAssertTrue(html.contains("\"sameDevice\":false"), "initial status HTML on direct port should set sameDevice:false")
-
-            let authHeaders = ["Cookie": "tr_direct=\(token)"]
+            let currentToken = await srv.directConfig.token
+            let page = try request("/?token=\(currentToken)", hostHeader: forwardedHost, on: directPort)
+            XCTAssertEqual(page.status, 302)
+            let cookie = try XCTUnwrap(page.headers["set-cookie"]?.split(separator: ";", maxSplits: 1).first.map(String.init))
+            XCTAssertTrue(cookie.hasPrefix("link_session="))
+            let authHeaders = ["Cookie": cookie]
             let statusResp = try request("/api/status", hostHeader: forwardedHost, headers: authHeaders, on: directPort)
             XCTAssertEqual(statusResp.status, 200)
             let statusJSON = try parseJSON(statusResp.body)
