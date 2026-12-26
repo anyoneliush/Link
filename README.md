@@ -31,29 +31,17 @@ lk start [--headless]      # Start the local host and print status
 lk stop                    # Stop the local host
 lk restart                 # Restart the local host
 lk status                  # Running state, Direct URLs, displays, permissions, sessions
-lk url                     # Print local Direct share URLs
-lk direct on [--port N]    # Enable Direct Network
-lk direct off              # Disable Direct Network
-lk direct rotate-token     # Rotate the direct access code
 ```
 
 Remote discovery and connection:
 
 ```sh
-lk discover [--json] [--timeout 5]
-lk connect <name|host[:port]|url> [--token CODE] [--port N] [--print]
+lk ls [--json] [--timeout 5]
+lk cc <client|host[:port]|url> [--print] [--port N]
+lk wkc <client|mac>        # wkc = wake client
 ```
 
-`lk discover` browses `_link._tcp` (and the legacy `_tailremote._tcp` during migration) with Bonjour/mDNS. Discovery deliberately does not advertise access tokens. `lk connect` opens the chosen host in the default browser; pass `--token` with the host's six-character code to authenticate immediately, or omit it and enter the code on the page. Use `--print` to print the resulting URL without opening a browser, which is useful for scripts and browser-profile automation.
-
-Additional host commands:
-
-```sh
-lk display add --width W --height H [--hidpi]
-lk display remove
-lk update
-lk wake AA:BB:CC:DD:EE:FF [--broadcast IP]
-```
+`lk ls` browses `_link._tcp` (plus the legacy `_tailremote._tcp` during migration) with Bonjour/mDNS and shows each client's name, address, and LAN wake MAC. It caches wake-capable clients locally so `lk wkc <client>` can work after they go offline. Access authentication is intentionally left open: `lk cc` opens the plain connection URL in the browser (or prints it with `--print`) and does not embed an access code. A full URL can still be passed to `lk cc` if the caller already has one. `lk wkc` accepts a cached/discovered client name or a MAC address and sends a LAN Wake-on-LAN magic packet. Direct Network configuration, virtual displays, and updates remain in the Link app/Web UI; they are not part of the minimal `lk` CLI.
 
 ## Build from source
 

@@ -59,11 +59,12 @@ Outputs are written to `macos/dist/` as `Link-<version>-<arch>.dmg`, `.zip`, and
 
 ```sh
 lk status
-lk discover --json --timeout 3
-lk connect <name|host|host:port|url> --token <code> --print
+lk ls --json --timeout 3
+lk cc <client|host:port|url> --print
+lk wkc <client|mac>
 ```
 
-`lk discover` uses Bonjour/mDNS (`_link._tcp`, plus legacy `_tailremote._tcp` service entries during migration). Access codes are never advertised; pass `--token` to build an authenticated URL or omit it to enter the code in the browser.
+`lk ls` uses Bonjour/mDNS (`_link._tcp`, plus legacy `_tailremote._tcp` service entries during migration) and caches LAN wake data for `lk wkc`. Access codes are never advertised. `lk cc` only opens or prints the URL; authentication is not yet specified and remains in the browser/login flow. `lk wkc` sends a magic packet by cached/discovered client name or by MAC.
 
 ## End-to-end tests
 

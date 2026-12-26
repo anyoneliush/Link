@@ -10,6 +10,8 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         let port: UInt16
         let scheme: String
         let url: String?
+        let mac: String?
+        let broadcast: String?
     }
 
     private let lock = NSLock()
@@ -29,7 +31,9 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         host: String?,
         port: UInt16,
         scheme: String = "http",
-        url: String? = nil
+        url: String? = nil,
+        mac: String? = nil,
+        broadcast: String? = nil
     ) -> [String: Data] {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayName = trimmedName.isEmpty ? "Mac" : trimmedName
@@ -55,12 +59,21 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
                 txt["host"] = Data(trimmedHost.utf8)
             }
         }
+        if let mac {
+            let trimmed = mac.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { txt["mac"] = Data(trimmed.utf8) }
+        }
+        if let broadcast {
+            let trimmed = broadcast.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { txt["broadcast"] = Data(trimmed.utf8) }
+        }
         return txt
     }
 
     func sync(directPort: UInt16?) {
         if let directPort, directPort > 0 {
-            start(port: directPort)
+            let wakeInterface = WakeOnLAN.activeLANInterfaces().first
+            start(port: directPort, mac: wakeInterface?.mac, broadcast: wakeInterface?.broadcast)
             return
         }
         stop()
@@ -71,7 +84,9 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         host: String? = nil,
         port: UInt16,
         scheme: String = "http",
-        url: String? = nil
+        url: String? = nil,
+        mac: String? = nil,
+        broadcast: String? = nil
     ) {
         guard port > 0 else {
             stop()
@@ -89,7 +104,9 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
             host: resolvedHost,
             port: port,
             scheme: scheme,
-            url: resolvedURL
+            url: resolvedURL,
+            mac: resolvedURL == nil ? mac : nil,
+            broadcast: resolvedURL == nil ? broadcast : nil
         )
 
         lock.lock()
@@ -107,7 +124,9 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
                 host: resolvedHost,
                 port: port,
                 scheme: scheme,
-                url: resolvedURL
+                url: resolvedURL,
+                mac: resolvedURL == nil ? mac : nil,
+                broadcast: resolvedURL == nil ? broadcast : nil
             )
         )
 

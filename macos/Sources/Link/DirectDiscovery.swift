@@ -7,6 +7,8 @@ struct DiscoveredLinkHost: Equatable, Sendable {
     let os: String
     let serviceType: String
     let advertisedURL: String?
+    let mac: String?
+    let broadcast: String?
 
     var host: String { hosts.first ?? "" }
     var displayURL: String {
@@ -14,7 +16,7 @@ struct DiscoveredLinkHost: Equatable, Sendable {
     }
 }
 
-/// Synchronous Bonjour browse/resolve used by the `lk discover` and `lk connect` commands.
+/// Synchronous Bonjour browse/resolve used by the `lk ls` and `lk cc` commands.
 /// Both the new `_link._tcp` type and the pre-rename `_tailremote._tcp` type are queried
 /// so existing installations remain discoverable during migration.
 final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDelegate, @unchecked Sendable {
@@ -109,7 +111,9 @@ final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDe
             port: port,
             os: txt["os"] ?? "",
             serviceType: serviceType,
-            advertisedURL: advertised
+            advertisedURL: advertised,
+            mac: txt["mac"].flatMap { WakeOnLAN.normalizeMAC($0) },
+            broadcast: txt["broadcast"].flatMap { WakeOnLAN.isValidBroadcastIPv4($0) ? $0 : nil }
         )
         if !results.contains(result) { results.append(result) }
         removeResolving(sender)
@@ -137,5 +141,67 @@ final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDe
             if !value.isEmpty, !out.contains(value) { out.append(value) }
         }
         return out
+    }
+}
+
+struct WakeClientRecord: Codable, Equatable {
+    let name: String
+    let host: String
+    let port: Int
+    let mac: String
+    let broadcast: String
+}
+
+/// Remembers wake-capable Link clients discovered while they were online.
+enum WakeClientCache {
+    private static var fileURL: URL {
+        SettingsStore.defaultURL.deletingLastPathComponent().appendingPathComponent("clients.json")
+    }
+
+    static func load() -> [WakeClientRecord] {
+        guard let data = try? Data(contentsOf: fileURL),
+              let records = try? JSONDecoder().decode([WakeClientRecord].self, from: data) else { return [] }
+        return records
+    }
+
+    static func save(_ records: [WakeClientRecord]) {
+        let url = fileURL
+        let directory = url.deletingLastPathComponent()
+        guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil,
+              let data = try? JSONEncoder().encode(records) else { return }
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    static func remember(_ hosts: [DiscoveredLinkHost]) {
+        let fresh = hosts.compactMap { item -> WakeClientRecord? in
+            guard let mac = item.mac else { return nil }
+            return WakeClientRecord(
+                name: item.name,
+                host: item.host,
+                port: item.port,
+                mac: mac,
+                broadcast: item.broadcast ?? "255.255.255.255"
+            )
+        }
+        guard !fresh.isEmpty else { return }
+        var records = load()
+        for item in fresh {
+            records.removeAll {
+                $0.name.caseInsensitiveCompare(item.name) == .orderedSame
+                    || $0.mac.caseInsensitiveCompare(item.mac) == .orderedSame
+            }
+            records.append(item)
+        }
+        save(records.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })
+    }
+
+    static func find(_ query: String) -> WakeClientRecord? {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return load().first {
+            $0.name.caseInsensitiveCompare(needle) == .orderedSame
+                || $0.host.caseInsensitiveCompare(needle) == .orderedSame
+                || $0.mac.caseInsensitiveCompare(needle) == .orderedSame
+        }
     }
 }

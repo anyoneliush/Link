@@ -45,22 +45,14 @@ enum LinkCLI {
             code = runStop()
         case "restart":
             code = runRestart()
-        case "url":
-            code = runURL()
         case "status":
             code = runStatus()
-        case "discover":
-            code = runDiscover(args: rest)
-        case "connect":
+        case "ls":
+            code = runList(args: rest)
+        case "cc":
             code = runConnect(args: rest)
-        case "update":
-            code = runUpdate()
-        case "display":
-            code = runDisplay(args: rest)
-        case "direct":
-            code = runDirect(args: rest)
-        case "wake":
-            code = runWake(args: rest)
+        case "wkc":
+            code = runWakeClient(args: rest)
         default:
             printHelp()
             code = 2
@@ -79,19 +71,9 @@ enum LinkCLI {
           lk stop                    Stop the running Link host
           lk restart                 Stop and relaunch the local Link host
           lk status                  Show host status, URLs, displays, and sessions
-          lk discover [--json] [--timeout N]
-                                             Discover Link hosts on the local network
-          lk connect <name|host|url> [--token CODE] [--port N] [--print]
-                                             Open a discovered or specified Link host
-          lk url                     Print this device's Direct Network URLs
-          lk update                  Check for updates and install if available
-          lk display add --width W --height H [--hidpi]
-                                             Create a virtual display
-          lk display remove          Remove the virtual display
-          lk direct on [--port N]    Enable Direct Network (LAN / VPN) listener
-          lk direct off              Disable Direct Network listener
-          lk direct rotate-token     Generate a new Direct Network access token
-          lk wake <mac>              Send a Wake-on-LAN packet to a MAC address
+          lk ls [--json]             List clients on the local network
+          lk cc <client> [--print]   Open a client URL, or print it without opening
+          lk wkc <client>            Wake a discovered or cached client
           lk --help                  Show this help message
 
         Troubleshooting & agent guide: https://github.com/anyoneliush/Link
@@ -145,20 +127,6 @@ enum LinkCLI {
     }
 
     @inline(never)
-    private static func runURL() -> Int32 {
-        guard let status = fetchStatus() else {
-            return fail(notRunningMsg)
-        }
-        let direct = dictVal(status, "direct")
-        let urls = strsVal(direct, "urls")
-        guard boolVal(direct, "listening"), !urls.isEmpty else {
-            return fail(rawStr(direct, "error") ?? "Direct Network is not ready. Enable it with `lk direct on`.")
-        }
-        for url in urls { out(url) }
-        return 0
-    }
-
-    @inline(never)
     private static func runRestart() -> Int32 {
         _ = runStop()
         for _ in 0..<40 {
@@ -169,7 +137,7 @@ enum LinkCLI {
     }
 
     @inline(never)
-    private static func runDiscover(args: [String]) -> Int32 {
+    private static func runList(args: [String]) -> Int32 {
         var jsonOutput = false
         var timeout = 2.5
         var index = 0
@@ -179,12 +147,12 @@ enum LinkCLI {
                 jsonOutput = true
             } else if arg == "--timeout" {
                 guard index + 1 < args.count, let value = Double(args[index + 1]), value > 0 else {
-                    return failC("Usage: lk discover [--json] [--timeout <seconds>]")
+                    return failC("Usage: lk ls [--json] [--timeout <seconds>]")
                 }
                 timeout = value
                 index += 1
             } else if arg == "--help" || arg == "-h" {
-                puts("Usage: lk discover [--json] [--timeout <seconds>]")
+                puts("Usage: lk ls [--json] [--timeout <seconds>]")
                 return 0
             } else {
                 return fail("Unknown argument: " + arg)
@@ -192,6 +160,7 @@ enum LinkCLI {
             index += 1
         }
         let hosts = DirectHostBrowser.discover(timeout: timeout)
+        WakeClientCache.remember(hosts)
         if jsonOutput {
             let payload: [[String: Any]] = hosts.map { host in
                 var row: [String: Any] = [
@@ -203,6 +172,8 @@ enum LinkCLI {
                     "service": host.serviceType
                 ]
                 if !host.os.isEmpty { row["os"] = host.os }
+                if let mac = host.mac { row["mac"] = mac }
+                if let broadcast = host.broadcast { row["broadcast"] = broadcast }
                 return row
             }
             if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
@@ -213,12 +184,12 @@ enum LinkCLI {
             return fail("Could not encode discovery results.")
         }
         guard !hosts.isEmpty else {
-            puts("No Link hosts found on the local network.")
+            puts("No clients found on the local network.")
             return 0
         }
-        puts("NAME\tHOST\tPORT\tURL")
+        puts("CLIENT\tADDRESS\tMAC")
         for host in hosts {
-            puts("\(host.name)\t\(host.host)\t\(host.port)\t\(host.displayURL)")
+            puts("\(host.name)\t\(host.host):\(host.port)\t\(host.mac ?? "-")")
         }
         return 0
     }
@@ -226,7 +197,6 @@ enum LinkCLI {
     @inline(never)
     private static func runConnect(args: [String]) -> Int32 {
         var target: String?
-        var token: String?
         var portOverride: Int?
         var timeout = 2.0
         var printOnly = false
@@ -236,10 +206,6 @@ enum LinkCLI {
             switch arg {
             case "--print":
                 printOnly = true
-            case "--token":
-                guard index + 1 < args.count else { return failC("Missing access code after --token.") }
-                token = args[index + 1]
-                index += 1
             case "--port":
                 guard index + 1 < args.count, let value = Int(args[index + 1]),
                       DirectNetworkConfig.isValidPort(value) else {
@@ -254,7 +220,7 @@ enum LinkCLI {
                 timeout = value
                 index += 1
             case "--help", "-h":
-                puts("Usage: lk connect <name|host|url> [--token <code>] [--port <port>] [--timeout <seconds>] [--print]")
+                puts("Usage: lk cc <client|host[:port]|url> [--port <port>] [--timeout <seconds>] [--print]")
                 return 0
             default:
                 if arg.hasPrefix("-") { return fail("Unknown flag: " + arg) }
@@ -267,7 +233,7 @@ enum LinkCLI {
             index += 1
         }
         guard let rawTarget = target, !rawTarget.isEmpty else {
-            return failC("Usage: lk connect <name|host|url> [--token <code>] [--port <port>] [--print]")
+            return failC("Usage: lk cc <client|host[:port]|url> [--port <port>] [--print]")
         }
 
         var resolvedURL: URL?
@@ -313,22 +279,7 @@ enum LinkCLI {
                 resolvedURL = url
             }
         }
-        guard var url = resolvedURL else { return fail("Could not resolve Link host.") }
-        if let token {
-            let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return fail("Access code must not be empty.") }
-            if DirectNetworkConfig.isShortToken(trimmed) {
-                url.appendPathComponent("t")
-                url.appendPathComponent(trimmed)
-            } else if var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-                var items = components.queryItems ?? []
-                items.removeAll { $0.name == "token" }
-                items.append(URLQueryItem(name: "token", value: trimmed))
-                components.queryItems = items
-                guard let withToken = components.url else { return fail("Could not add access code to URL.") }
-                url = withToken
-            }
-        }
+        guard let url = resolvedURL else { return fail("Could not resolve Link client.") }
         if printOnly {
             out(url.absoluteString)
             return 0
@@ -382,207 +333,50 @@ enum LinkCLI {
     }
 
     @inline(never)
-    private static func runUpdate() -> Int32 {
-        switch localRequest(method: "POST", path: "/api/update/check", body: nil, timeout: 15) {
-        case .notRunning:
-            return fail(notRunningMsg)
-        case .transportError(let message):
-            return fail(message)
-        case .response(let code, let data):
-            guard code == 200, let obj = parseJSON(data) else {
-                return fail(extractError(data) ?? "Could not check for updates.")
-            }
-            if (obj["ok"] as? Bool) == false {
-                return fail(str(obj, "error") ?? "Could not check for updates.")
-            }
-            let update = dictVal(obj, "update")
-            let current = rawStr(update, "current") ?? ""
-            let available = rawStr(update, "available") ?? ""
-            let state = rawStr(update, "state") ?? "idle"
-            if available.isEmpty || available == current || state == "idle" {
-                if current.isEmpty {
-                    puts("Up to date.")
-                } else {
-                    out("Up to date (" + current + ").")
-                }
-                return 0
-            }
-
-            switch localRequest(method: "POST", path: "/api/update/install", body: nil, timeout: 15) {
-            case .notRunning:
-                return fail(notRunningMsg)
-            case .transportError(let message):
-                return fail(message)
-            case .response(let installCode, let installData):
-                guard installCode == 200 else {
-                    return fail(extractError(installData) ?? "Could not start update.")
-                }
-                out("Updating " + current + " -> " + available + "...")
-                return 0
-            }
-        }
-    }
-
-    @inline(never)
-    private static func runDisplay(args: [String]) -> Int32 {
-        guard let action = args.first else {
-            return failC("Usage: lk display add --width W --height H [--hidpi] | remove")
-        }
-        switch action {
-        case "add":
-            let width = intFlag("--width", in: args) ?? 1920
-            let height = intFlag("--height", in: args) ?? 1080
-            let hiDPI = args.contains("--hidpi")
-            let json = "{\"width\":" + String(width) + ",\"height\":" + String(height)
-                + ",\"hiDPI\":" + (hiDPI ? "true" : "false") + "}"
-            let result = localRequest(method: "POST", path: "/api/displays", body: Data(json.utf8))
-            guard case .response(let code, let data) = result, code == 200,
-                  let obj = parseJSON(data) else {
-                return failRequest(result, fallback: "Could not create virtual display.")
-            }
-            let w = optInt(obj, "width") ?? width
-            let h = optInt(obj, "height") ?? height
-            let pw = optInt(obj, "pixelWidth") ?? w
-            let ph = optInt(obj, "pixelHeight") ?? h
-            outKV("Display:  ", dims(w, h) + " (" + dims(pw, ph) + " px)")
+    private static func runWakeClient(args: [String]) -> Int32 {
+        if args.contains("--help") || args.contains("-h") {
+            puts("Usage: lk wkc <client|mac>")
             return 0
-
-        case "remove":
-            var virtualID: String?
-            if let status = fetchStatus() {
-                for d in dictsVal(status, "displays") where boolVal(d, "isVirtual") {
-                    virtualID = rawStr(d, "id")
-                    break
-                }
-            }
-            guard let id = virtualID else {
-                return failC("No virtual display is active.")
-            }
-            let result = localRequest(method: "DELETE", path: "/api/displays/" + id, body: nil)
-            guard case .response(let code, _) = result, code == 200 else {
-                return failRequest(result, fallback: "Could not remove virtual display.")
-            }
-            puts("Display:  removed")
-            return 0
-
-        default:
-            return fail("Unknown display subcommand: " + action)
         }
-    }
-
-    @inline(never)
-    private static func runDirect(args: [String]) -> Int32 {
-        guard let action = args.first else {
-            return failC("Usage: lk direct on [--port N] | off | rotate-token")
+        guard args.count == 1, let rawTarget = args.first, !rawTarget.isEmpty else {
+            return failC("Usage: lk wkc <client|mac>")
         }
-        var setEnabled: Bool?
-        var setPort: Int?
-        var rotateToken = false
-        let json: String
-        switch action {
-        case "on":
-            setEnabled = true
-            setPort = intFlag("--port", in: args)
-            if let p = setPort {
-                json = "{\"enabled\":true,\"port\":" + String(p) + "}"
-            } else {
-                json = "{\"enabled\":true}"
-            }
-        case "off":
-            setEnabled = false
-            json = "{\"enabled\":false}"
-        case "rotate-token":
-            rotateToken = true
-            json = "{\"rotateToken\":true}"
-        default:
-            return fail("Unknown direct subcommand: " + action)
-        }
-
-        let result = localRequest(method: "POST", path: "/api/direct", body: Data(json.utf8), timeout: 10)
-        switch result {
-        case .notRunning:
-            var cfg = SettingsStore.loadDirectNetwork()
-            if let enabled = setEnabled { cfg.enabled = enabled }
-            if let port = setPort {
-                guard DirectNetworkConfig.isValidPort(port) else {
-                    return failC("Direct port must be between 1024 and 65535 (excluding 7443 and 17581).")
-                }
-                cfg.port = UInt16(port)
-            }
-            if rotateToken || (cfg.enabled && cfg.token.isEmpty) {
-                cfg.token = DirectNetworkConfig.generateToken()
-            }
+        let target = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let directMAC = WakeOnLAN.normalizeMAC(target) {
             do {
-                try SettingsStore.saveDirectNetwork(cfg)
+                try WakeOnLAN.sendMagicPacket(mac: directMAC)
+                out("Wake packet sent to \(directMAC).")
+                return 0
             } catch {
                 return fail(error.localizedDescription)
             }
-            var urls: [String] = []
-            for iface in DirectNetwork.interfaces() {
-                urls.append(DirectNetwork.shareURL(ip: iface.address, port: cfg.port, token: cfg.token))
-            }
-            let state = cfg.enabled ? "enabled" : "disabled"
-            outKV("Direct:   ", state + " (port " + String(cfg.port) + "; starts on next `lk start`)")
-            if cfg.enabled, !urls.isEmpty { printSectionC("URLs:", urls) }
-            return 0
-        case .transportError(let message):
-            return fail(message)
-        case .response(let code, let data):
-            guard code == 200, let obj = parseJSON(data) else {
-                return fail(extractError(data) ?? "Could not update Direct Network settings.")
-            }
-            let enabled = boolVal(obj, "enabled")
-            let port = optInt(obj, "port") ?? Int(DirectNetworkConfig.defaultPort)
-            let state = enabled ? "enabled" : "disabled"
-            outKV("Direct:   ", state + " (port " + String(port) + ")")
-            let urls = strsVal(obj, "urls")
-            if enabled, !urls.isEmpty { printSectionC("URLs:", urls) }
-            return 0
         }
-    }
 
-    @inline(never)
-    private static func runWake(args: [String]) -> Int32 {
-        var target: String?
-        var broadcastOverride: String?
-        var i = 0
-        while i < args.count {
-            let arg = args[i]
-            if arg == "--broadcast" {
-                guard i + 1 < args.count else {
-                    return failC("Missing IPv4 address after --broadcast.")
-                }
-                broadcastOverride = args[i + 1]
-                i += 2
-            } else if arg == "--help" || arg == "-h" {
-                puts("Usage: lk wake <mac> [--broadcast <ip>]")
+        // Refresh online clients and their LAN wake address, then try cache for an offline machine.
+        let online = DirectHostBrowser.discover(timeout: 1.5)
+        WakeClientCache.remember(online)
+        if let match = online.first(where: {
+            $0.name.caseInsensitiveCompare(target) == .orderedSame
+                || $0.host.caseInsensitiveCompare(target) == .orderedSame
+        }), let mac = match.mac {
+            do {
+                try WakeOnLAN.sendMagicPacket(mac: mac, broadcast: match.broadcast)
+                out("Wake packet sent to \(match.name) (\(mac)).")
                 return 0
-            } else if arg.hasPrefix("-") {
-                return fail("Unknown flag: " + arg)
-            } else if target == nil {
-                target = arg
-                i += 1
-            } else {
-                return fail("Unexpected argument: " + arg)
+            } catch {
+                return fail(error.localizedDescription)
             }
         }
-        guard let target, !target.isEmpty else {
-            return failC("Usage: lk wake <mac> [--broadcast <ip>]")
+        if let cached = WakeClientCache.find(target) {
+            do {
+                try WakeOnLAN.sendMagicPacket(mac: cached.mac, broadcast: cached.broadcast)
+                out("Wake packet sent to \(cached.name) (\(cached.mac)).")
+                return 0
+            } catch {
+                return fail(error.localizedDescription)
+            }
         }
-        if let broadcastOverride, !WakeOnLAN.isValidBroadcastIPv4(broadcastOverride) {
-            return fail("Invalid broadcast IPv4 address: " + broadcastOverride)
-        }
-        guard let rawMAC = WakeOnLAN.normalizeMAC(target) else {
-            return fail("Invalid MAC address. Expected XX:XX:XX:XX:XX:XX.")
-        }
-        let localName = Host.current().localizedName ?? "this Mac"
-        do {
-            try WakeOnLAN.sendMagicPacket(mac: rawMAC, broadcast: broadcastOverride)
-            out("Wake packet sent via " + localName + " (" + rawMAC + ").")
-            return 0
-        } catch {
-            return fail(error.localizedDescription)
-        }
+        return fail("Unknown or offline client '\(target)'. Run `lk ls` while it is online first, or pass its MAC address.")
     }
 
     // MARK: - Helpers
@@ -605,8 +399,6 @@ enum LinkCLI {
         let directPort = optInt(direct, "port") ?? Int(DirectNetworkConfig.defaultPort)
         let update = dictVal(status, "update")
         let version = rawStr(update, "current") ?? rawStr(update, "currentVersion")
-        let availableVersion = rawStr(update, "available")
-
         var actions: [String] = []
         if !screenRecording {
             actions.append("Enable Screen Recording for Link in System Settings -> Privacy & Security -> Screen Recording.")
@@ -616,10 +408,10 @@ enum LinkCLI {
         }
         let directReady = directEnabled && boolVal(direct, "listening") && !directURLs.isEmpty && direct?["error"] == nil
         if !directReady {
-            actions.append(rawStr(direct, "error") ?? "Enable Direct Network (`lk direct on`) and check the selected port and network interface.")
+            actions.append(rawStr(direct, "error") ?? "Enable Direct Network in the Link app and check the selected port and network interface.")
         }
         if displays.isEmpty {
-            actions.append("No display detected. Run `lk display add --width 1920 --height 1080 --hidpi` to create a virtual display.")
+            actions.append("No display detected. Connect a display or create a virtual display in the Link app.")
         }
 
         let ready = actions.isEmpty
@@ -627,11 +419,7 @@ enum LinkCLI {
 
         outKV("Device:   ", rawStr(status, "name") ?? "Mac")
         if let version, !version.isEmpty {
-            if let availableVersion, !availableVersion.isEmpty, availableVersion != version {
-                outKV("Version:  ", version + " (" + availableVersion + " available; run `lk update`)")
-            } else {
-                outKV("Version:  ", version)
-            }
+            outKV("Version:  ", version)
         }
         let osVer = ProcessInfo.processInfo.operatingSystemVersion
         let osStr = String(osVer.majorVersion) + "." + String(osVer.minorVersion) + "." + String(osVer.patchVersion)
