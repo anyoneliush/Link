@@ -1,4 +1,5 @@
 #include "tr_panel_state.h"
+#include "host/tr_host.h"
 #include "host/tr_update.h"
 #include "tr_capture.h"
 #include "tr_json.h"
@@ -21,24 +22,6 @@ int64_t tr_panel_monotonic_ms(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
     return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000LL);
-}
-
-static void update_qr_cache(tr_panel_state_t *st) {
-    if (!st->url[0]) {
-        st->qr_valid = false;
-        st->qr_url[0] = '\0';
-        return;
-    }
-    if (st->qr_valid && strcmp(st->qr_url, st->url) == 0) {
-        return;
-    }
-    size_t len = strlen(st->url);
-    st->qr_valid = miniqr_encode((const uint8_t *)st->url, len, st->qr_buf);
-    if (st->qr_valid) {
-        snprintf(st->qr_url, sizeof(st->qr_url), "%s", st->url);
-    } else {
-        st->qr_url[0] = '\0';
-    }
 }
 
 static bool is_short_direct_token(const char *tok) {
@@ -245,29 +228,6 @@ bool tr_panel_autostart_set_enabled(bool enable) {
     return true;
 }
 
-bool tr_panel_sync_peer_incoming_flags(tr_panel_state_t *st) {
-    if (!st) return false;
-    bool changed = false;
-    for (size_t i = 0; i < st->peer_count; ++i) {
-        tr_panel_peer_t *peer = &st->peers[i];
-        bool next = false;
-        for (size_t j = 0; j < st->incoming_ip_count; ++j) {
-            const char *ip = st->incoming_ips[j];
-            if (!ip[0]) continue;
-            if ((peer->ipv4[0] && strcmp(peer->ipv4, ip) == 0) ||
-                (peer->ipv6[0] && strcmp(peer->ipv6, ip) == 0)) {
-                next = true;
-                break;
-            }
-        }
-        if (peer->incoming != next) {
-            peer->incoming = next;
-            changed = true;
-        }
-    }
-    return changed;
-}
-
 /* Shared non-blocking loopback HTTP client for 127.0.0.1:<port> */
 bool tr_panel_local_http_request(uint16_t port, const char *method, const char *path,
                                  const char *json_body, int timeout_ms,
@@ -390,29 +350,7 @@ static bool fetch_local_status_port(uint16_t port, tr_panel_state_t *st) {
     const char *name = tr_jv_str(tr_jv_get(root, "name"), NULL);
     if (name && name[0]) snprintf(st->hostname, sizeof(st->hostname), "%s", name);
 
-    const char *url = tr_jv_str(tr_jv_get(root, "url"), NULL);
-    if (url && url[0]) snprintf(st->url, sizeof(st->url), "%s", url);
-
-    const char *nerr = tr_jv_str(tr_jv_get(root, "networkError"), NULL);
-    snprintf(st->network_error, sizeof(st->network_error), "%s", nerr ? nerr : "");
-
     st->active_sessions = (int)tr_jv_i64(tr_jv_get(root, "connections"), 0);
-    st->incoming_ip_count = 0;
-    const tr_jv_t *sessions = tr_jv_get(root, "sessions");
-    if (tr_jv_is_arr(sessions)) {
-        size_t sn = tr_jv_len(sessions);
-        for (size_t si = 0; si < sn && st->incoming_ip_count < 16; ++si) {
-            const tr_jv_t *item = tr_jv_at(sessions, si);
-            if (!tr_jv_is_obj(item)) continue;
-            const char *cip = tr_jv_str(tr_jv_get(item, "clientIp"), NULL);
-            if (!cip || !cip[0]) cip = tr_jv_str(tr_jv_get(item, "owner"), NULL);
-            if (cip && cip[0]) {
-                snprintf(st->incoming_ips[st->incoming_ip_count++],
-                         sizeof(st->incoming_ips[0]), "%s", cip);
-            }
-        }
-    }
-    tr_panel_sync_peer_incoming_flags(st);
 
     const tr_jv_t *dn = tr_jv_get(root, "direct");
     if (tr_jv_is_obj(dn)) {
@@ -495,35 +433,6 @@ bool tr_panel_post_local_direct(uint16_t port, const char *json_body, tr_panel_s
     return true;
 }
 
-static void populate_mock_peers(tr_panel_state_t *st) {
-    st->peer_count = 3;
-    memset(st->peers, 0, 3 * sizeof(tr_panel_peer_t));
-
-    snprintf(st->peers[0].hostname, sizeof(st->peers[0].hostname), "macbook-pro");
-    snprintf(st->peers[0].dns, sizeof(st->peers[0].dns), "macbook-pro.tail9a2f.ts.net");
-    snprintf(st->peers[0].url, sizeof(st->peers[0].url), "https://macbook-pro.tail9a2f.ts.net:7443");
-    st->peers[0].online = true;
-    st->peers[0].is_relayed = false;
-    st->peers[0].latency_ms = 11;
-
-    snprintf(st->peers[1].hostname, sizeof(st->peers[1].hostname), "studio-desktop");
-    snprintf(st->peers[1].dns, sizeof(st->peers[1].dns), "studio-desktop.tail9a2f.ts.net");
-    snprintf(st->peers[1].url, sizeof(st->peers[1].url), "https://studio-desktop.tail9a2f.ts.net:7443");
-    snprintf(st->peers[1].relay, sizeof(st->peers[1].relay), "sjc");
-    st->peers[1].online = true;
-    st->peers[1].is_relayed = true;
-    st->peers[1].is_desktop = true;
-    st->peers[1].latency_ms = 42;
-
-    snprintf(st->peers[2].hostname, sizeof(st->peers[2].hostname), "thinkpad-x1");
-    snprintf(st->peers[2].dns, sizeof(st->peers[2].dns), "thinkpad-x1.tail9a2f.ts.net");
-    snprintf(st->peers[2].url, sizeof(st->peers[2].url), "https://thinkpad-x1.tail9a2f.ts.net:7443");
-    st->peers[2].online = false;
-    st->peers[2].can_wake = true;
-    st->peers[2].latency_ms = -1;
-    st->peers[2].last_seen_epoch = (int64_t)time(NULL) - 7200;
-}
-
 void tr_panel_init_state_defaults(tr_panel_state_t *st) {
     if (!st) return;
     if (!st->version[0]) {
@@ -556,44 +465,22 @@ void tr_panel_refresh_live_state(tr_panel_state_t *st, uint16_t host_port, bool 
 
     st->host_running = false;
     uint16_t p1 = host_port ? host_port : 7442;
-    if (!fetch_local_status_port(p1, st) && p1 != TR_TS_DEFAULT_HTTPS_PORT) {
-        (void)fetch_local_status_port(TR_TS_DEFAULT_HTTPS_PORT, st);
-    }
+    (void)fetch_local_status_port(p1, st);
 
     /* Refresh displays directly if host HTTP wasn't reachable */
     if (!st->host_running) {
-        st->network_error[0] = '\0';
         tr_display_t disps[16];
         int n = tr_capture_list_displays(disps, 16);
         st->display_count = (n > 0) ? n : 0;
     }
 
     /* Collect local non-loopback IPv4 interfaces for Direct Network (LAN / VPN) */
-    st->direct_addr_count = tr_tailscale_local_ipv4s(st->direct_addrs, 8);
+    st->direct_addr_count = tr_host_local_ipv4s(st->direct_addrs, 8);
     if (st->direct_addr_index >= st->direct_addr_count) {
         st->direct_addr_index = 0;
     }
 
-    if (fuzz_mode) {
-        if (st->peer_count == 0) populate_mock_peers(st);
-    } else if (!st->host_running || !st->hostname[0] || !st->url[0]) {
-        /* Query live Tailscale status for fallback URL/hostname */
-        tr_ts_status_t ts = {0};
-        if (tr_tailscale_query(&ts, TR_TS_DEFAULT_HTTPS_PORT) == 0) {
-            if (!st->hostname[0] && ts.hostname[0]) {
-                snprintf(st->hostname, sizeof(st->hostname), "%s", ts.hostname);
-            }
-            if (!st->url[0] && ts.url[0]) {
-                snprintf(st->url, sizeof(st->url), "%s", ts.url);
-            }
-        } else if (!st->network_error[0] && ts.error[0]) {
-            snprintf(st->network_error, sizeof(st->network_error), "%s", ts.error);
-        }
-        tr_ts_status_free(&ts);
-    }
-
     tr_panel_init_state_defaults(st);
-    update_qr_cache(st);
     tr_panel_update_direct_url_and_qr(st);
 }
 
@@ -608,9 +495,7 @@ bool tr_panel_merge_live_state(tr_panel_state_t *dst, const tr_panel_state_t *sr
     bool changed = false;
 
     if (src->hostname[0]) changed |= copy_str_changed(dst->hostname, sizeof(dst->hostname), src->hostname);
-    if (src->url[0]) changed |= copy_str_changed(dst->url, sizeof(dst->url), src->url);
     if (src->version[0]) changed |= copy_str_changed(dst->version, sizeof(dst->version), src->version);
-    changed |= copy_str_changed(dst->network_error, sizeof(dst->network_error), src->network_error);
 
     if (dst->host_running != src->host_running) { dst->host_running = src->host_running; changed = true; }
     if (dst->display_count != src->display_count) { dst->display_count = src->display_count; changed = true; }
@@ -623,14 +508,6 @@ bool tr_panel_merge_live_state(tr_panel_state_t *dst, const tr_panel_state_t *sr
         if (dst->direct_port != src->direct_port) { dst->direct_port = src->direct_port; changed = true; }
         changed |= copy_str_changed(dst->direct_token, sizeof(dst->direct_token), src->direct_token);
         changed |= copy_str_changed(dst->direct_error, sizeof(dst->direct_error), src->direct_error);
-
-        if (dst->incoming_ip_count != src->incoming_ip_count) {
-            dst->incoming_ip_count = src->incoming_ip_count;
-            changed = true;
-        }
-        for (size_t i = 0; i < src->incoming_ip_count && i < 16; ++i) {
-            changed |= copy_str_changed(dst->incoming_ips[i], sizeof(dst->incoming_ips[i]), src->incoming_ips[i]);
-        }
 
         if (!dst->update_available || !src->update_available ||
             !tr_update_semver_is_newer(dst->update_latest, src->update_latest)) {
@@ -662,27 +539,16 @@ bool tr_panel_merge_live_state(tr_panel_state_t *dst, const tr_panel_state_t *sr
         changed = true;
     }
 
-    if (dst->peer_count == 0 && src->peer_count > 0) {
-        size_t n = src->peer_count <= TR_DISCOVERY_MAX_PEERS ? src->peer_count : TR_DISCOVERY_MAX_PEERS;
-        memcpy(dst->peers, src->peers, n * sizeof(dst->peers[0]));
-        dst->peer_count = n;
-        changed = true;
-    }
-
-    bool prev_qr = dst->qr_valid;
     bool prev_dqr = dst->direct_qr_valid;
     tr_panel_init_state_defaults(dst);
-    changed |= tr_panel_sync_peer_incoming_flags(dst);
-    update_qr_cache(dst);
     tr_panel_update_direct_url_and_qr(dst);
-    if (dst->qr_valid != prev_qr || dst->direct_qr_valid != prev_dqr) changed = true;
+    if (dst->direct_qr_valid != prev_dqr) changed = true;
     return changed;
 }
 
 void tr_panel_populate_preview_state(tr_panel_state_t *st) {
     memset(st, 0, sizeof(*st));
     snprintf(st->hostname, sizeof(st->hostname), "omarchy-workstation");
-    snprintf(st->url, sizeof(st->url), "https://omarchy-workstation.tail9a2f.ts.net:7443");
     snprintf(st->version, sizeof(st->version), "%s", TAILREMOTE_VERSION);
     st->host_running = true;
     st->active_sessions = 0;
@@ -699,44 +565,13 @@ void tr_panel_populate_preview_state(tr_panel_state_t *st) {
                  "https://github.com/LewisOrton/tailremote/releases/tag/v%s", preview_upd);
     }
 
-    st->share_tab = TR_TAB_TAILSCALE;
-    st->direct_enabled = false;
+    st->direct_enabled = true;
     st->direct_port = 7444;
-    snprintf(st->direct_token, sizeof(st->direct_token), "a8f3c92e1b4d7065");
+    snprintf(st->direct_token, sizeof(st->direct_token), "D7DX81");
     snprintf(st->direct_addrs[0], sizeof(st->direct_addrs[0]), "192.168.1.42");
     st->direct_addr_count = 1;
     st->direct_addr_index = 0;
 
-    st->peer_count = 3;
-
-    /* Peer 0: Online direct low-latency */
-    snprintf(st->peers[0].hostname, sizeof(st->peers[0].hostname), "macbook-pro");
-    snprintf(st->peers[0].dns, sizeof(st->peers[0].dns), "macbook-pro.tail9a2f.ts.net");
-    snprintf(st->peers[0].url, sizeof(st->peers[0].url), "https://macbook-pro.tail9a2f.ts.net:7443");
-    st->peers[0].online = true;
-    st->peers[0].is_relayed = false;
-    st->peers[0].latency_ms = 11;
-
-    /* Peer 1: Online DERP relayed */
-    snprintf(st->peers[1].hostname, sizeof(st->peers[1].hostname), "studio-desktop");
-    snprintf(st->peers[1].dns, sizeof(st->peers[1].dns), "studio-desktop.tail9a2f.ts.net");
-    snprintf(st->peers[1].url, sizeof(st->peers[1].url), "https://studio-desktop.tail9a2f.ts.net:7443");
-    snprintf(st->peers[1].relay, sizeof(st->peers[1].relay), "sjc");
-    st->peers[1].online = true;
-    st->peers[1].is_relayed = true;
-    st->peers[1].is_desktop = true;
-    st->peers[1].latency_ms = 42;
-
-    /* Peer 2: Offline wakeable */
-    snprintf(st->peers[2].hostname, sizeof(st->peers[2].hostname), "thinkpad-x1");
-    snprintf(st->peers[2].dns, sizeof(st->peers[2].dns), "thinkpad-x1.tail9a2f.ts.net");
-    snprintf(st->peers[2].url, sizeof(st->peers[2].url), "https://thinkpad-x1.tail9a2f.ts.net:7443");
-    st->peers[2].online = false;
-    st->peers[2].can_wake = true;
-    st->peers[2].latency_ms = -1;
-    st->peers[2].last_seen_epoch = (int64_t)time(NULL) - 7200;
-
-    update_qr_cache(st);
     tr_panel_update_direct_url_and_qr(st);
 }
 

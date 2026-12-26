@@ -196,10 +196,6 @@ enum {
     TR_QR_SIZE         = 88,
     TR_HEADER_H        = 46,
     TR_FOOTER_H        = 42,
-    TR_PEERS_PAD_Y     = 4,
-    TR_PEER_ROW_H      = 56,
-    TR_PEER_ACTION_W   = TR_QR_SIZE,
-    TR_PEER_ACTION_H   = 28,
 };
 
 typedef struct {
@@ -212,13 +208,8 @@ typedef struct {
 typedef enum {
     TR_HIT_NONE = 0,
     TR_HIT_HEADER_DRAG,
-    TR_HIT_TAB_TAILSCALE,
-    TR_HIT_TAB_DIRECT,
     TR_HIT_CLOSE_BTN,
-    TR_HIT_COPY_BTN,
-    TR_HIT_GET_TAILSCALE,
     TR_HIT_AI_FIX,
-    TR_HIT_QR_BADGE,
     TR_HIT_DIRECT_TOGGLE,
     TR_HIT_DIRECT_PORT,
     TR_HIT_DIRECT_ADDR,
@@ -228,9 +219,6 @@ typedef enum {
     TR_HIT_FOOTER_VERSION,
     TR_HIT_FOOTER_UPDATE,
     TR_HIT_LAUNCH_LOGIN,
-    TR_HIT_PEER_ACTION, /* peer_index >= 0 */
-    TR_HIT_PEER_NAME,   /* peer_index >= 0 */
-    TR_HIT_PEER_ROW,    /* peer_index >= 0 */
     TR_HIT_UPDATE_SHEET_BACKDROP,
     TR_HIT_UPDATE_SHEET_CARD,
     TR_HIT_UPDATE_SHEET_NOW,
@@ -239,7 +227,6 @@ typedef enum {
 
 typedef struct {
     tr_hit_kind_t kind;
-    int peer_index;
 } tr_hit_t;
 
 typedef struct {
@@ -251,28 +238,17 @@ typedef struct {
     double content_h;
     tr_rect_t body_viewport;
     tr_rect_t header;
-    tr_rect_t seg_track;
-    tr_rect_t tab_tailscale;
-    tr_rect_t tab_direct;
     tr_rect_t close_btn;
 
     double share_title_y;
     tr_rect_t share_card;
-    /* Tailscale tab controls */
-    tr_rect_t qr_badge;
-    tr_rect_t copy_btn;
-    double ts_link_prefix_w;
-    double ts_link_text_h;
-    /* Direct Network (LAN / VPN) tab controls */
+    /* Direct Network (LAN / VPN) controls */
     tr_rect_t direct_toggle;
     tr_rect_t direct_port_pill;
     tr_rect_t direct_addr;
     tr_rect_t direct_copy;
     tr_rect_t direct_rotate;
     tr_rect_t direct_qr;
-
-    double peers_title_y;
-    tr_rect_t peers_card;
 
     tr_rect_t footer;
     tr_rect_t footer_version;
@@ -299,9 +275,6 @@ void tr_panel_build_palette(const tr_omarchy_theme_t *theme, tr_palette_t *p);
 int tr_panel_compute_shadow_pad(bool compositor_sized, bool server_decorations, bool is_omarchy_hypr);
 void tr_panel_preferred_size(const tr_panel_state_t *st, int *out_w, int *out_h);
 void tr_panel_compute_layout(const tr_gfx_t *g, int w, int h, const tr_panel_state_t *st, tr_layout_t *l);
-tr_rect_t tr_panel_peer_row_rect(const tr_layout_t *l, size_t idx, double scroll_y);
-tr_rect_t tr_panel_peer_action_btn_rect(const tr_rect_t *row);
-tr_rect_t tr_panel_peer_name_hit_rect(const tr_rect_t *row, const tr_rect_t *btn);
 double tr_panel_max_content_scroll(const tr_layout_t *l);
 bool tr_panel_scrollbar(const tr_layout_t *l, double scroll_y, tr_rect_t *track, tr_rect_t *thumb);
 tr_hit_t tr_panel_hit_test(const tr_layout_t *l, const tr_panel_state_t *st,
@@ -352,8 +325,6 @@ void tr_panel_draw_dot_label(const tr_gfx_t *g, cairo_t *cr,
                              double x, double y, double w,
                              tr_rgba_t dot_col, tr_rgba_t text_col,
                              const char *text, const tr_text_style_t *style);
-tr_hit_kind_t tr_panel_tailscale_action(const tr_panel_state_t *st);
-
 void tr_panel_draw_secondary_btn(const tr_gfx_t *g, cairo_t *cr, tr_rect_t r,
                                  const char *label, bool disabled, bool hot, bool pressed,
                                  const tr_text_style_t *style, const tr_palette_t *pal);

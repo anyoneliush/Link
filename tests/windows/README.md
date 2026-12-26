@@ -29,7 +29,7 @@ and chunked uploads with exact byte verification; invalid chunks; FIN, RST, and
 chunked premature EOF cleanup after observing real partial writes; large UTF-8
 filename downloads; missing tokens; stalled downloads, independent connection
 progress and file release; static MIME types, HEAD lengths and traversal; Host,
-Origin, forwarding and Funnel checks; Direct bootstrap, auth cookies, rotation,
+Origin and forwarding-header handling; Direct bootstrap, auth cookies, rotation,
 file auth, rate limiting, configuration hot swap, rollback and disable; API size
 boundaries and malformed JSON/framing; coalesced requests; and 20 concurrent mixed
 requests. Upload collision and filename sanitization behavior is also checked.
@@ -37,8 +37,8 @@ requests. Upload collision and filename sanitization behavior is also checked.
 The suite requires immediate final responses for rejected Expect requests and
 connection closure after ambiguous framing or rejection with an unread body.
 Unpadded fixed-length and chunked pipelines verify that prefetched bytes survive
-request boundaries. The fixture uses a loopback Direct listener. It cannot exercise
-the production SYSTEM tailscaled peer check.
+request boundaries. The fixture uses a loopback Direct listener for isolated
+in-memory Direct Network tests.
 
 ## Fixture hooks
 

@@ -2,7 +2,6 @@
 #include "I18n.h"
 #include "SettingsStore.h"
 #include "SmallContainers.h"
-#include "Tailnet.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
@@ -44,7 +43,6 @@ std::string classifyInterface(const std::string& ip, const std::string& friendly
     std::array<int, 4> parts{};
     const auto lowerName = toLower(friendlyName);
     const bool looksVpn = ifType == IF_TYPE_TUNNEL ||
-                          lowerName.find("tailscale") != std::string::npos ||
                           lowerName.find("wireguard") != std::string::npos ||
                           lowerName.find("zerotier") != std::string::npos ||
                           lowerName.find("vpn") != std::string::npos ||
@@ -153,11 +151,11 @@ bool constantTimeEqual(std::string_view a, std::string_view b) {
     return diff == 0;
 }
 
-DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled) {
+DirectConfig parseDirectConfig(JsonVal root) {
     DirectConfig cfg;
+    cfg.enabled = true;
     auto sub = root["directNetwork"];
     if (!sub.isObject() || !sub["enabled"].isBool()) {
-        cfg.enabled = !tailscaleInstalled;
         return cfg;
     }
     cfg.enabled = sub.boolean("enabled", false);
@@ -169,7 +167,7 @@ DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled) {
 
 DirectConfig loadDirectConfig() {
     auto doc = settings::read();
-    return parseDirectConfig(doc.root(), isTailscaleInstalled());
+    return parseDirectConfig(doc.root());
 }
 
 bool saveDirectConfig(const DirectConfig& cfg, std::string* err) {

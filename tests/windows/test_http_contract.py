@@ -257,8 +257,10 @@ class HTTPContract(unittest.TestCase):
         for p in ['/../private.txt', '/%2e%2e/private.txt', '/sub/file.js', '/missing.js']:
             self.assertEqual(self.request(p)[0], 404)
     def test_loopback_security(self):
-        for h in [{'Tailscale-Funnel-Request':'true'}, {'Host':'unknown.test'}, {'X-Forwarded-For':'100.64.0.9'}, {'Host':'unknown.test','X-Forwarded-For':'100.64.0.9'}]:
+        for h in [{'Host':'unknown.test'}, {'Host':'unknown.test','X-Forwarded-For':'100.64.0.9'}]:
             self.assertEqual(self.request(headers=h)[0], 403)
+        for h in [{'X-Forwarded-For':'100.64.0.9'}, {'Forwarded':'for=203.0.113.9'}]:
+            self.assertEqual(self.request(headers=h)[0], 200)
         for path in ['/api/offer', '/api/files/upload']:
             for h in [{}, {'Origin':'http://attacker.test'}, {'Origin':self.origin.upper()}]:
                 self.assertEqual(self.request(path, 'POST', h)[0], 403)
@@ -272,12 +274,11 @@ class HTTPContract(unittest.TestCase):
         self.assertEqual(self.request('/api/status', port=p)[0],401)
         r = self.request('/api/status', headers={'Cookie':'other=a; tr_direct='+token,'X-Forwarded-For':'203.0.113.5'},port=p)
         self.assertEqual(r[0],200); self.assertFalse(json.loads(r[2])['localSettings'])
-        for path in ['/api/direct','/api/settings','/api/peers']:
+        for path in ['/api/direct','/api/settings']:
             self.assertEqual(self.request(path,port=p)[0],403)
             self.assertEqual(self.request(path,headers={'Cookie':'tr_direct='+token},port=p)[0],403)
         for path in ['/api/direct','/api/settings']:
             self.assertEqual(self.post(path,b'{}',headers={'Cookie':'tr_direct='+token,'Origin':origin},port=p)[0],403)
-        self.assertEqual(self.request(headers={'Tailscale-Funnel-Request':'true'},port=p)[0],403)
         r = self.post('/api/auth',json.dumps({'token':token}).encode(),headers={'Origin':origin},port=p)
         self.assertEqual(r[0],200); self.assertIn('tr_direct='+token,r[1]['set-cookie'])
     def test_direct_file_auth_origin(self):
@@ -295,7 +296,7 @@ class HTTPContract(unittest.TestCase):
         next_token=self.direct(p,rotateToken=True)['token']; self.assertNotEqual(token,next_token)
         self.assertEqual(self.request('/api/status',headers={'Cookie':'tr_direct='+token},port=p)[0],401)
         self.assertEqual(self.request('/api/status',headers={'Cookie':'tr_direct='+next_token},port=p)[0],200)
-    def test_direct_rate_limit_peer_ip(self):
+    def test_direct_rate_limit_client_ip(self):
         p,token=self.enable()
         for i in range(6):
             r=self.post('/api/auth',b'{"token":"wrong"}',headers={'Origin':f'http://127.0.0.1:{p}','X-Forwarded-For':f'203.0.113.{i}'},port=p)
@@ -422,7 +423,6 @@ class HTTPContract(unittest.TestCase):
         for path, method, extra in [
             ('/', 'GET', {}),
             ('/api/status', 'GET', {}),
-            ('/api/peers', 'GET', {}),
             ('/api/direct', 'POST', {'Origin': self.origin}),
             ('/api/settings', 'POST', {'Origin': self.origin}),
         ]:

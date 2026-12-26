@@ -1,7 +1,7 @@
 import { api, readStorage, removeStorage, writeStorage } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { getLanguage, localizeError, t } from './i18n.js';
-import { formatNetworkPath, initConnectionAuth } from './panels.js';
+import { initConnectionAuth } from './panels.js';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -199,9 +199,6 @@ export function initOverlay({
   let updatePollGeneration = 0;
   let hudTimer;
   let hudPrev = null;
-  let hudPath = '';
-  let hudPathSession = null;
-  let hudPathFetchedAt = 0;
   const statsListeners = new Set();
   let latestStats = null;
   const weakNet = createWeakNetworkDetector();
@@ -342,19 +339,6 @@ export function initOverlay({
     else bar.dataset.net = state;
   }
 
-  function setRevealRelayState(path) {
-    const bar = $('revealBar');
-    if (!bar) return;
-    const isRelay = typeof path === 'string' && path.startsWith('relay:');
-    if (isRelay) {
-      bar.dataset.relay = 'true';
-      bar.title = t('toolbar.showControls') + ' (' + formatNetworkPath(path) + ')';
-    } else {
-      delete bar.dataset.relay;
-      bar.title = t('toolbar.showControls');
-    }
-  }
-
   const resetWeakNetworkDetector = () => {
     weakNet.reset();
     weakNetSession = getCurrent() || null;
@@ -376,9 +360,6 @@ export function initOverlay({
       if (!curSession) {
         latestStats = null;
         setRevealNetState('ok');
-        setRevealRelayState('');
-        hudPath = '';
-        hudPathSession = null;
         if (weakNetSession !== null) {
           weakNet.reset();
           weakNetSession = null;
@@ -406,28 +387,6 @@ export function initOverlay({
           }
         }
         return;
-      }
-      if (curSession.id && curSession.pc.connectionState === 'connected') {
-        const nowMs = Date.now();
-        if (hudPathSession !== curSession || nowMs - hudPathFetchedAt >= 5000) {
-          hudPathSession = curSession;
-          hudPathFetchedAt = nowMs;
-          api('/api/sessions/' + encodeURIComponent(curSession.id) + '/stats')
-            .then((rec) => {
-              if (getCurrent() !== curSession) return;
-              hudPath = rec.networkPath || '';
-              setRevealRelayState(hudPath);
-            })
-            .catch(async (error) => {
-              if (error.status !== 404 || getCurrent() !== curSession) return;
-              const cause = await probeHostCaptureCause(true);
-              if (!cause || getCurrent() !== curSession) return;
-              session?.stopSession();
-              showConnection(cause.message, true, {
-                context: 'WebRTC session', hostErrorCode: cause.code, hostError: cause.rawError,
-              });
-            });
-        }
       }
       try {
         const report = await curSession.pc.getStats();
@@ -489,21 +448,14 @@ export function initOverlay({
                 },
                 autoHideMs: 12000,
               });
-            } else {
-              transfer.showToast(t('net.slowHintCheckRelay'), { autoHideMs: 10000 });
             }
           }
         }
         if (!getPrefs()?.hud) return;
-        const relayLabel =
-          hudPath.startsWith('relay:') || hudPath === 'peer-relay'
-            ? formatNetworkPath(hudPath)
-            : null;
         const parts = [
           codec?.mimeType ? codec.mimeType.split('/')[1]?.toUpperCase() : null,
           fps !== null ? fps + ' fps' : null,
           rtt !== null ? rtt + ' ms' : null,
-          relayLabel,
           mbps !== null ? mbps.toFixed(1) + ' Mbps' : null,
           lossPct >= 0.1 ? t('hud.loss', { pct: lossPct.toFixed(1) }) : t('hud.loss', { pct: '0' }),
         ].filter(Boolean);
@@ -542,7 +494,6 @@ export function initOverlay({
       `conn=${session?.pc?.connectionState || conn}`,
     ];
     if (prefs) statusParts.push(`codec=${prefs.codec}, fps=${prefs.fps}, mode=${prefs.dataSaver ? 'dataSaver' : 'auto'}`);
-    if (host?.networkPath) statusParts.push(`path=${host.networkPath}`);
     if (host?.virtualDisplayDriverDisabled) statusParts.push('vdd=disabled');
     if (diag.hostErrorCode) statusParts.push(`hostCause=${diag.hostErrorCode}`);
     if (diag.hostError) statusParts.push(`hostError=${diag.hostError}`);

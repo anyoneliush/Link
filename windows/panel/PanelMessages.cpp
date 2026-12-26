@@ -6,75 +6,15 @@ namespace panel_ui {
 LRESULT handlePanelTimer(HWND w, UINT_PTR timer) {
     if (timer == 1)
         refresh();
-    if (timer == 3)
-        beginDiscovery(true);
-    if (timer == 2) {
-        tsCopied = false;
-        KillTimer(w, 2);
-        render();
-    }
     if (timer == 4) {
         directCopied = false;
         KillTimer(w, 4);
-        render();
-    }
-    if (timer == 12) {
-        tsAiCopied = false;
-        KillTimer(w, 12);
         render();
     }
     if (timer == 13) {
         dirAiCopied = false;
         KillTimer(w, 13);
         render();
-    }
-    if (timer == 11) {
-        KillTimer(w, 11);
-        copiedPeerDns.clear();
-        for (int id = FirstPeer; id < int(controls.size()); ++id)
-            invalidateControl(id);
-    }
-    if (timer == 9) {
-        const ULONGLONG now = GetTickCount64();
-        ULONGLONG nextExpiry = 0;
-        for (auto it = connectingPeers.begin(); it != connectingPeers.end();) {
-            if (now >= it->second) {
-                it = connectingPeers.erase(it);
-            } else {
-                if (nextExpiry == 0 || it->second < nextExpiry)
-                    nextExpiry = it->second;
-                ++it;
-            }
-        }
-        if (nextExpiry > now)
-            SetTimer(w, 9, UINT(nextExpiry - now + 50), nullptr);
-        else
-            KillTimer(w, 9);
-        for (int id = FirstPeer; id < int(controls.size()); ++id)
-            invalidateControl(id);
-    }
-    if (timer == 14) {
-        const ULONGLONG now = GetTickCount64();
-        ULONGLONG nextExpiry = 0;
-        bool triggerRefresh = false;
-        for (auto it = peerWakeFeedback.begin(); it != peerWakeFeedback.end();) {
-            if (now >= it->second.expiresAt) {
-                if (!it->second.isError) triggerRefresh = true;
-                it = peerWakeFeedback.erase(it);
-            } else {
-                if (nextExpiry == 0 || it->second.expiresAt < nextExpiry)
-                    nextExpiry = it->second.expiresAt;
-                ++it;
-            }
-        }
-        if (nextExpiry > now)
-            SetTimer(w, 14, UINT(nextExpiry - now + 50), nullptr);
-        else
-            KillTimer(w, 14);
-        for (int id = FirstPeer; id < int(controls.size()); ++id)
-            invalidateControl(id);
-        if (triggerRefresh)
-            beginDiscovery();
     }
     if (timer == 8) {
         if (model.updateState == "verifying" || model.updateState == "installing") {
@@ -103,16 +43,8 @@ LRESULT handlePanelTimer(HWND w, UINT_PTR timer) {
         currentCardH = doneH ? targetCardH : (currentCardH + dh * alphaH);
         toggleAnim = doneT ? targetT : (toggleAnim + dt * alphaT);
 
-        float tabTarget = shareTab == ShareTab::Direct ? 1.f : 0.f;
-        bool doneTab = std::fabs(tabTarget - tabAnim) < .01f;
-        tabAnim = doneTab ? tabTarget : tabAnim + (tabTarget - tabAnim) * alphaT;
-        if (scrollY > maxContentScroll())
-            layout();
-        else {
-            layoutDevices();
-            InvalidateRect(w, nullptr, FALSE);
-        }
-        if (doneH && doneT && doneTab) KillTimer(w, 7);
+        layout();
+        if (doneH && doneT) KillTimer(w, 7);
     }
     if (timer == 5) {
         KillTimer(w, 5);
@@ -134,16 +66,6 @@ LRESULT handlePanelTimer(HWND w, UINT_PTR timer) {
 
 LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
     switch (msg) {
-    case discovered: {
-        std::unique_ptr<std::optional<std::vector<Peer>>> result((std::optional<std::vector<Peer>> *)b);
-        if (!window || !IsWindow(w) || !result)
-            return 0;
-        const bool complete = (a != 0);
-        if (complete)
-            discovering = false;
-        showPeers(*result, complete);
-        return 0;
-    }
     case vddStageMsg: {
         if (vddWindow && vddStatusLbl) {
             auto key = (a == 0) ? tv::i18n::Key::VddDownloading
@@ -189,36 +111,7 @@ LRESULT handlePanelAppMessage(HWND w, UINT msg, WPARAM a, LPARAM b) {
         startUpdateCheck(false);
         return 0;
     case uiaActivateMsg: {
-        if (b) {
-            std::unique_ptr<std::wstring> dns(reinterpret_cast<std::wstring *>(b));
-            for (size_t i = 0; i < peers.size(); ++i) {
-                if (peers[i].dns == *dns) {
-                    activate(FirstPeer + int(i));
-                    break;
-                }
-            }
-        } else {
-            activate(int(a));
-        }
-        return 0;
-    }
-    case wakeDone: {
-        std::unique_ptr<WakeDonePayload> payload(reinterpret_cast<WakeDonePayload *>(b));
-        if (!window || !IsWindow(w) || !payload)
-            return 0;
-        wakingPeers.erase(payload->key);
-        const ULONGLONG now = GetTickCount64();
-        const ULONGLONG duration = payload->ok ? 4000 : 5000;
-        peerWakeFeedback[payload->key] = {payload->text, !payload->ok, now + duration};
-        ULONGLONG nextExpiry = 0;
-        for (const auto &kv : peerWakeFeedback) {
-            if (kv.second.expiresAt > now && (nextExpiry == 0 || kv.second.expiresAt < nextExpiry))
-                nextExpiry = kv.second.expiresAt;
-        }
-        if (nextExpiry > now)
-            SetTimer(w, 14, UINT(nextExpiry - now + 50), nullptr);
-        for (int id = FirstPeer; id < int(controls.size()); ++id)
-            invalidateControl(id);
+        activate(int(a));
         return 0;
     }
     case updateChecked: {

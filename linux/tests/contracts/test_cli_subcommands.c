@@ -330,12 +330,9 @@ static void test_direct_offline(const char *bin, const char *settings_path, cons
 
     const char *a_bad_ports[][5] = {
         { "direct", "on", "--port", "80", NULL },
-        { "direct", "on", "--port", "7443", NULL },
-        { "direct", "on", "--port", "17581", NULL },
         { "direct", "on", "--port", "70000", NULL },
         { "direct", "on", "--port", "abc", NULL },
         { "direct", "on", "--port", NULL, NULL },
-        { "direct", "port", "7443", NULL, NULL },
         { "direct", "port", "nope", NULL, NULL },
     };
     for (size_t i = 0; i < sizeof(a_bad_ports) / sizeof(a_bad_ports[0]); ++i) {
@@ -411,8 +408,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
                                          const char *web_dir, const char *path_nosd) {
     uint16_t host_port = pick_unused_port();
     uint16_t direct_port = pick_unused_port();
-    while (direct_port == host_port || direct_port < 1024 ||
-           direct_port == 7443 || direct_port == 17581) {
+    while (direct_port == host_port || direct_port < 1024) {
         direct_port = pick_unused_port();
     }
 
@@ -436,7 +432,7 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
         unsetenv("WAYLAND_DISPLAY");
         unsetenv("HYPRLAND_INSTANCE_SIGNATURE");
         char *const argv[] = {
-            (char *)bin, "up", "--port", host_port_s, "--no-serve", "--web-dir", (char *)web_dir, NULL
+            (char *)bin, "up", "--port", host_port_s, "--web-dir", (char *)web_dir, NULL
         };
         execv(bin, argv);
         _exit(127);
@@ -579,7 +575,7 @@ static void test_start_stop_systemd(const char *bin, const char *settings_path,
              "  start)\n"
              "    if [ ! -f '%s' ] || ! kill -0 \"$(cat '%s')\" 2>/dev/null; then\n"
              "      TAILREMOTE_SETTINGS_PATH='%s' XDG_RUNTIME_DIR='%s' "
-             "'%s' up --port '%u' --no-serve --web-dir '%s' </dev/null >/dev/null 2>&1 &\n"
+             "'%s' up --port '%u' --web-dir '%s' </dev/null >/dev/null 2>&1 &\n"
              "      echo $! > '%s'\n"
              "    fi\n"
              "    exit 0\n"
@@ -649,11 +645,9 @@ static void test_start_stop_systemd(const char *bin, const char *settings_path,
 }
 
 static void test_wake_validation(const char *bin, const char *path_nosd) {
-    char cache_path[320], env_cache[360], env_path[320];
-    snprintf(cache_path, sizeof(cache_path), "%s/wol-cache.json", g_clean.tmpdir);
-    snprintf(env_cache, sizeof(env_cache), "TAILREMOTE_WOL_CACHE_PATH=%s", cache_path);
+    char env_path[320];
     snprintf(env_path, sizeof(env_path), "PATH=%s", path_nosd);
-    const char *env[] = { env_cache, env_path, NULL };
+    const char *env[] = { env_path, NULL };
 
     cmd_result_t r;
 
@@ -680,20 +674,6 @@ static void test_wake_validation(const char *bin, const char *path_nosd) {
         CHECK(strstr(r.err, "Error:") != NULL);
     }
 
-    const char *a_unk_peer[] = { "wake", "offline-unknown-peer", NULL };
-    run_cli(bin, a_unk_peer, env, &r);
-    CHECK(r.exit_code == 1);
-    CHECK(strstr(r.err, "No cached MAC address found for 'offline-unknown-peer'") != NULL);
-
-    write_file(cache_path,
-               "[{\"id\":\"n1\",\"name\":\"sleeping-box\",\"dns\":\"sleeping-box.tail.ts.net\","
-               "\"lan\":[{\"mac\":\"AA:BB:CC:DD:EE:01\",\"ip\":\"198.51.100.42\","
-               "\"broadcast\":\"198.51.100.255\",\"subnet\":\"198.51.100.0/24\"}]}]",
-               0600);
-    const char *a_offlan[] = { "wake", "sleeping-box", NULL };
-    run_cli(bin, a_offlan, env, &r);
-    CHECK(r.exit_code == 1);
-    CHECK(strstr(r.err, "198.51.100.0/24") != NULL);
 }
 
 static void test_update_check(const char *bin, const char *path_nosd) {

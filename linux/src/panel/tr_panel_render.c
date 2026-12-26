@@ -3,27 +3,13 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
-
-static const char *friendly_ts_subtitle(const tr_panel_state_t *st) {
-    const char *e = st->network_error;
-    if (e[0]) {
-        if (strstr(e, "NeedsLogin") || strstr(e, "login")) return "Tailscale needs sign-in";
-        if (tr_panel_tailscale_action(st) == TR_HIT_GET_TAILSCALE) return "Tailscale isn't installed.";
-        if (strstr(e, "not running") || strstr(e, "stopped") || strstr(e, "Stopped"))
-            return "Tailscale isn't running";
-        return "Tailscale needs attention";
-    }
-    return st->url[0] ? "Scan QR or copy link to connect" : "Tailscale isn't connected";
-}
 
 void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scale_y,
                      tr_layout_t *l, const tr_palette_t *pal,
                      const tr_panel_state_t *st, double scroll_y,
                      tr_hit_t hovered, tr_hit_t pressed, tr_hit_t focused,
                      int64_t now_ms, int64_t now_epoch) {
-    const tr_text_style_t f_tab_sel = { "Inter, Sans", 11.5, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
-    const tr_text_style_t f_tab     = { "Inter, Sans", 11.5, TR_PANGO_WEIGHT_MEDIUM, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
+    (void)now_epoch;
     const tr_text_style_t f_section = { "Inter, Sans", 12.0, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_host    = { "Inter, Sans", 15.0, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_hint    = { "Inter, Sans", 12.0, TR_PANGO_WEIGHT_NORMAL, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
@@ -31,9 +17,6 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
     const tr_text_style_t f_port    = { "JetBrains Mono, Monospace", 10.5, TR_PANGO_WEIGHT_MEDIUM, TR_PANGO_ALIGN_CENTER, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_btn     = { "Inter, Sans", 12.5, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_pill    = { "Inter, Sans", 11.5, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
-    const tr_text_style_t f_peer    = { "Inter, Sans", 13.5, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
-    const tr_text_style_t f_sub     = { "Inter, Sans", 11.5, TR_PANGO_WEIGHT_NORMAL, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
-    const tr_text_style_t f_pbtn    = { "Inter, Sans", 11.5, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_CENTER, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_ver     = { "JetBrains Mono, Monospace", 11.0, TR_PANGO_WEIGHT_MEDIUM, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_footer  = { "Inter, Sans", 12.0, TR_PANGO_WEIGHT_NORMAL, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
 
@@ -57,10 +40,8 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
     g->rectangle(cr, 0, 0, (double)l->width, (double)l->height);
     g->fill(cr);
 
-    /* 2. Header bar: Left status pill | Center [Tailscale | LAN / VPN] tabs | Right close button */
-    bool ts_active = (st->url[0] != '\0' && st->network_error[0] == '\0');
-    bool dn_active = st->direct_enabled;
-    bool online = ts_active || dn_active;
+    /* 2. Header bar: status pill on the left, close button on the right */
+    bool online = st->direct_enabled;
     bool has_display = (st->host_running || st->display_count > 0);
     bool is_ready = online && has_display;
 
@@ -77,9 +58,9 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
 
     double st_tw = 0.0, st_th = 0.0;
     tr_panel_measure_text(g, cr, status_txt, &f_pill, 110.0, &st_tw, &st_th);
-    double max_pill_w = l->seg_track.x - (l->content_x + (double)TR_OUTER_MARGIN) - 10.0;
     double pill_w = st_tw + 28.0;
     if (pill_w < 68.0) pill_w = 68.0;
+    double max_pill_w = l->content_w - 2.0 * (double)TR_OUTER_MARGIN - 44.0;
     if (pill_w > max_pill_w) pill_w = max_pill_w;
     double pill_h = 24.0;
     double pill_x = l->content_x + (double)TR_OUTER_MARGIN;
@@ -95,41 +76,6 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
     tr_panel_draw_circle_dot(g, cr, pill_x + 11.5, pill_y + pill_h * 0.5, 3.2, dot_col);
     tr_panel_draw_text_box(g, cr, status_txt, pill_x + 19.0, pill_y, pill_w - 24.0, pill_h,
                            &f_pill, pill_fg);
-
-    /* Centered Segmented Tab Control: Tailscale | LAN / VPN */
-    tr_panel_draw_seg_control_bg(g, cr, l->seg_track, pal);
-    for (int t = 0; t < 2; ++t) {
-        bool is_ts = (t == 0);
-        bool selected = (is_ts ? (st->share_tab == TR_TAB_TAILSCALE)
-                               : (st->share_tab == TR_TAB_DIRECT));
-        bool active = is_ts ? ts_active : dn_active;
-        tr_rect_t tr = is_ts ? l->tab_tailscale : l->tab_direct;
-        tr_hit_kind_t hk = is_ts ? TR_HIT_TAB_TAILSCALE : TR_HIT_TAB_DIRECT;
-        bool hot = (hovered.kind == hk);
-
-        if (selected) {
-            tr_panel_draw_seg_active_pill(g, cr, tr, pal);
-        } else if (hot) {
-            tr_panel_fill_stroke_rounded_rect(g, cr, tr.x, tr.y, tr.w, tr.h, 6.0,
-                                              tr_panel_rgba_with_alpha(pal->fg, 0.05), tr_panel_rgba_make(0, 0, 0, 0), 0.0);
-        }
-
-        const char *tlabel = is_ts ? "Tailscale" : "LAN / VPN";
-        const tr_text_style_t *tf = selected ? &f_tab_sel : &f_tab;
-        double ltw = 0.0, lth = 0.0;
-        tr_panel_measure_text(g, cr, tlabel, tf, tr.w - 16.0, &ltw, &lth);
-        double dot_d = 6.0;
-        double gap = 5.0;
-        double content_w = dot_d + gap + ltw;
-        double sx = tr.x + (tr.w - content_w) * 0.5;
-        if (sx < tr.x + 5.0) sx = tr.x + 5.0;
-
-        tr_panel_draw_circle_dot(g, cr, sx + dot_d * 0.5, tr.y + tr.h * 0.5, dot_d * 0.5,
-                                 active ? pal->emerald : tr_panel_rgba_with_alpha(pal->fg, 0.28));
-
-        tr_panel_draw_text_box(g, cr, tlabel, sx + dot_d + gap, tr.y, tr.w - (sx - tr.x) - dot_d - gap, tr.h,
-                               tf, selected ? pal->fg : pal->fg_secondary);
-    }
 
     /* Header right: Close button */
     if (!st->server_decorations && l->close_btn.w > 0.0) {
@@ -156,319 +102,112 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
     tr_panel_draw_text_box(g, cr, "Share This Device", l->content_x + (double)TR_OUTER_MARGIN + 2.0, l->share_title_y,
                            220.0, 20.0, &f_section, pal->fg_secondary);
 
-    /* 4. Share Card */
+    /* 4. Direct Network (LAN / VPN) Share Card */
     tr_panel_draw_card(g, cr, l->share_card, pal);
+    double badge_x = l->share_card.x + (double)TR_CARD_PAD;
+    double badge_y = l->share_card.y + (double)TR_CARD_PAD;
+    tr_panel_fill_stroke_rounded_rect(g, cr, badge_x, badge_y, 40.0, 40.0, 10.0,
+                                      st->direct_enabled ? pal->accent_bg : tr_panel_rgba_with_alpha(pal->fg, 0.06),
+                                      tr_panel_rgba_make(0, 0, 0, 0), 0.0);
+    tr_panel_draw_icon_network(g, cr, badge_x + 20.0, badge_y + 20.0,
+                               st->direct_enabled ? pal->accent_icon : pal->fg_muted);
 
-    if (st->share_tab == TR_TAB_TAILSCALE) {
-        /* 40x40 accent-tinted device icon badge */
-        double badge_x = l->share_card.x + (double)TR_CARD_PAD;
-        double badge_y = l->share_card.y + (double)TR_CARD_PAD;
-        tr_panel_fill_stroke_rounded_rect(g, cr, badge_x, badge_y, 40.0, 40.0, 10.0,
-                                          pal->accent_bg, tr_panel_rgba_make(0, 0, 0, 0), 0.0);
-        tr_panel_draw_icon_device(g, cr, badge_x + 20.0, badge_y + 20.0, true, pal->accent_icon);
+    double text_x = badge_x + 52.0;
+    double title_tw = 0.0, title_th = 0.0;
+    tr_panel_measure_text(g, cr, "Direct Network", &f_host, 180.0, &title_tw, &title_th);
+    tr_panel_draw_text_box(g, cr, "Direct Network", text_x, l->share_card.y + 15.0,
+                           title_tw + 4.0, 22.0, &f_host, pal->fg);
 
-        bool ts_ready = (st->url[0] != '\0' && st->network_error[0] == '\0');
-        tr_hit_kind_t btn_hit = tr_panel_tailscale_action(st);
-        double text_x = badge_x + 52.0;
-        double text_w = st->qr_valid
-            ? (l->qr_badge.x - text_x - 14.0)
-            : (l->share_card.x + l->share_card.w - (double)TR_CARD_PAD - text_x);
-        tr_panel_draw_text_box(g, cr, st->hostname, text_x, l->share_card.y + 15.0,
-                               text_w, 22.0, &f_host, pal->fg);
+    {
+        char port_txt[20];
+        if (st->port_editing) {
+            snprintf(port_txt, sizeof(port_txt), ":%s|", st->port_buf);
+        } else {
+            snprintf(port_txt, sizeof(port_txt), ":%u",
+                     (unsigned)(st->direct_port ? st->direct_port : TR_DIRECT_DEFAULT_PORT));
+        }
+        double ptw = 0.0, pth = 0.0;
+        tr_panel_measure_text(g, cr, port_txt, &f_port, 72.0, &ptw, &pth);
+        double pw = ptw + 14.0;
+        if (st->port_editing && pw < 62.0) pw = 62.0;
+        double px = text_x + title_tw + 8.0;
+        double py = l->share_card.y + 16.0;
+        double max_pw = l->direct_toggle.x - px - 8.0;
+        if (max_pw > 36.0 && pw > max_pw) pw = max_pw;
+        l->direct_port_pill = (tr_rect_t){ px, py, pw, 20.0 };
 
-        const char *hint_txt = friendly_ts_subtitle(st);
-        tr_rgba_t hint_col = ts_ready ? pal->fg_secondary : pal->warning;
-        if (btn_hit == TR_HIT_GET_TAILSCALE) {
-            const char *link_txt = "Get Tailscale";
-            double prefix_w = l->ts_link_prefix_w > 0.0 ? l->ts_link_prefix_w : (l->copy_btn.x - text_x - 4.0);
-            double link_h = l->ts_link_text_h > 0.0 ? l->ts_link_text_h : 15.0;
-            tr_panel_draw_text_box(g, cr, hint_txt, text_x, l->share_card.y + 37.0,
-                                   prefix_w + 2.0, 18.0, &f_hint, hint_col);
-            bool link_hot = (hovered.kind == TR_HIT_GET_TAILSCALE);
-            bool link_prs = (pressed.kind == TR_HIT_GET_TAILSCALE);
-            tr_rgba_t link_col = link_prs ? pal->accent_press
-                               : link_hot ? pal->accent_hover
-                                          : pal->accent_icon;
-            tr_panel_draw_text_box(g, cr, link_txt, l->copy_btn.x, l->copy_btn.y,
-                                   l->copy_btn.w, l->copy_btn.h, &f_hint, link_col);
-            if (link_hot || link_prs) {
-                double ul_y = floor(l->copy_btn.y + (l->copy_btn.h + link_h) * 0.5) - 0.5;
-                tr_panel_draw_hline(g, cr, l->copy_btn.x, l->copy_btn.x + l->copy_btn.w - 2.0, ul_y, link_col);
+        bool port_hot = (hovered.kind == TR_HIT_DIRECT_PORT);
+        tr_rgba_t pbg = st->port_editing ? pal->bg
+                      : port_hot         ? pal->hover
+                                         : pal->seg_track;
+        tr_rgba_t pbd = st->port_editing ? (st->port_err ? pal->warning : pal->accent)
+                      : port_hot         ? pal->border_strong
+                                         : pal->border;
+        tr_rgba_t pfg = st->port_editing ? pal->fg
+                      : port_hot         ? pal->fg
+                                         : pal->fg_secondary;
+        tr_panel_fill_stroke_rounded_rect(g, cr, px, py, pw, 20.0, 10.0,
+                                          pbg, pbd, st->port_editing ? 1.5 : 1.0);
+        tr_panel_draw_text_box(g, cr, port_txt, px, py, pw, 20.0, &f_port, pfg);
+    }
+
+    const char *dsub = st->direct_error[0] ? "Direct Network needs attention"
+        : st->direct_enabled
+        ? "Accessible on your local network or VPN"
+        : "Share over LAN or VPN with Direct Network";
+    double sub_w = l->direct_toggle.x - text_x - 12.0;
+    tr_panel_draw_text_box(g, cr, dsub, text_x, l->share_card.y + 37.0,
+                           sub_w, 18.0, &f_hint, st->direct_error[0] ? pal->warning : pal->fg_secondary);
+
+    tr_panel_draw_toggle_switch(g, cr, l->direct_toggle, st->direct_enabled,
+                                hovered.kind == TR_HIT_DIRECT_TOGGLE, pal);
+
+    if (st->direct_enabled) {
+        tr_panel_draw_hline(g, cr, l->share_card.x + (double)TR_CARD_PAD,
+                            l->share_card.x + l->share_card.w - (double)TR_CARD_PAD,
+                            l->share_card.y + 66.5, pal->divider);
+
+        if (st->direct_addr_count > 0) {
+            bool addr_hot = (st->direct_addr_count > 1 && hovered.kind == TR_HIT_DIRECT_ADDR);
+            tr_panel_fill_stroke_rounded_rect(g, cr, l->direct_addr.x, l->direct_addr.y,
+                                              l->direct_addr.w, l->direct_addr.h, 8.0,
+                                              addr_hot ? pal->hover : tr_panel_rgba_with_alpha(pal->fg, 0.05),
+                                              addr_hot ? pal->border_strong : pal->border, 1.0);
+            const char *ip = st->direct_addrs[st->direct_addr_index];
+            tr_panel_draw_text_box(g, cr, ip, l->direct_addr.x + 10.0, l->direct_addr.y,
+                                   l->direct_addr.w - 28.0, l->direct_addr.h, &f_mono, pal->fg);
+            if (st->direct_addr_count > 1) {
+                tr_panel_draw_icon_chevron_down(g, cr, l->direct_addr.x + l->direct_addr.w - 13.0,
+                                                l->direct_addr.y + l->direct_addr.h * 0.5, pal->fg_secondary);
             }
         } else {
-            tr_panel_draw_text_box(g, cr, hint_txt, text_x, l->share_card.y + 37.0,
-                                   text_w, 18.0, &f_hint, hint_col);
-            tr_panel_draw_share_action_btn(g, cr, l->copy_btn, &f_btn, pal, ts_ready,
-                                           ts_ready && (now_ms < st->copied_until_ms),
-                                           st->has_ai_cli, hovered.kind == btn_hit, pressed.kind == btn_hit);
+            tr_panel_draw_text_box(g, cr, "No active network connection",
+                                   l->direct_addr.x, l->direct_addr.y,
+                                   l->direct_addr.w, l->direct_addr.h, &f_hint, pal->fg_muted);
         }
 
-        /* QR Code Badge */
-        if (st->qr_valid) {
-            tr_panel_draw_qr_badge(g, cr, l->qr_badge, st->qr_buf, st->qr_valid,
-                                   hovered.kind == TR_HIT_QR_BADGE, pal);
-        }
-    } else {
-        /* Direct Network (LAN / VPN) Share Card */
-        double badge_x = l->share_card.x + (double)TR_CARD_PAD;
-        double badge_y = l->share_card.y + (double)TR_CARD_PAD;
-        tr_panel_fill_stroke_rounded_rect(g, cr, badge_x, badge_y, 40.0, 40.0, 10.0,
-                                          st->direct_enabled ? pal->accent_bg : tr_panel_rgba_with_alpha(pal->fg, 0.06),
-                                          tr_panel_rgba_make(0, 0, 0, 0), 0.0);
-        tr_panel_draw_icon_network(g, cr, badge_x + 20.0, badge_y + 20.0,
-                                   st->direct_enabled ? pal->accent_icon : pal->fg_muted);
+        bool has_durl = (st->direct_url[0] != '\0' && st->direct_error[0] == '\0');
+        tr_hit_kind_t dhit = has_durl ? TR_HIT_DIRECT_COPY : TR_HIT_AI_FIX;
+        tr_panel_draw_share_action_btn(g, cr, l->direct_copy, &f_btn, pal, has_durl,
+                                       has_durl && (now_ms < st->direct_copied_until_ms),
+                                       st->has_ai_cli, hovered.kind == dhit, pressed.kind == dhit);
 
-        double text_x = badge_x + 52.0;
-        double title_tw = 0.0, title_th = 0.0;
-        tr_panel_measure_text(g, cr, "Direct Network", &f_host, 180.0, &title_tw, &title_th);
-        tr_panel_draw_text_box(g, cr, "Direct Network", text_x, l->share_card.y + 15.0,
-                               title_tw + 4.0, 22.0, &f_host, pal->fg);
+        bool rot_hot = (hovered.kind == TR_HIT_DIRECT_ROTATE);
+        bool rot_prs = (pressed.kind == TR_HIT_DIRECT_ROTATE);
+        tr_panel_fill_stroke_rounded_rect(g, cr, l->direct_rotate.x, l->direct_rotate.y,
+                                          l->direct_rotate.w, l->direct_rotate.h, 8.0,
+                                          rot_prs ? pal->press : rot_hot ? pal->hover : tr_panel_rgba_with_alpha(pal->fg, 0.05),
+                                          rot_hot ? pal->border_strong : pal->border, 1.0);
+        tr_panel_draw_icon_refresh(g, cr, l->direct_rotate.x + l->direct_rotate.w * 0.5,
+                                   l->direct_rotate.y + l->direct_rotate.h * 0.5,
+                                   rot_hot ? pal->fg : pal->fg_secondary);
 
-        {
-            char port_txt[20];
-            if (st->port_editing) {
-                snprintf(port_txt, sizeof(port_txt), ":%s|", st->port_buf);
-            } else {
-                snprintf(port_txt, sizeof(port_txt), ":%u",
-                         (unsigned)(st->direct_port ? st->direct_port : TR_DIRECT_DEFAULT_PORT));
-            }
-            double ptw = 0.0, pth = 0.0;
-            tr_panel_measure_text(g, cr, port_txt, &f_port, 72.0, &ptw, &pth);
-            double pw = ptw + 14.0;
-            if (st->port_editing && pw < 62.0) pw = 62.0;
-            double px = text_x + title_tw + 8.0;
-            double py = l->share_card.y + 16.0;
-            double max_pw = l->direct_toggle.x - px - 8.0;
-            if (max_pw > 36.0 && pw > max_pw) pw = max_pw;
-            l->direct_port_pill = (tr_rect_t){ px, py, pw, 20.0 };
-
-            bool port_hot = (hovered.kind == TR_HIT_DIRECT_PORT);
-            tr_rgba_t pbg = st->port_editing ? pal->bg
-                          : port_hot         ? pal->hover
-                                             : pal->seg_track;
-            tr_rgba_t pbd = st->port_editing ? (st->port_err ? pal->warning : pal->accent)
-                          : port_hot         ? pal->border_strong
-                                             : pal->border;
-            tr_rgba_t pfg = st->port_editing ? pal->fg
-                          : port_hot         ? pal->fg
-                                             : pal->fg_secondary;
-            tr_panel_fill_stroke_rounded_rect(g, cr, px, py, pw, 20.0, 10.0,
-                                              pbg, pbd, st->port_editing ? 1.5 : 1.0);
-            tr_panel_draw_text_box(g, cr, port_txt, px, py, pw, 20.0, &f_port, pfg);
-        }
-
-        const char *dsub = st->direct_error[0] ? "Direct Network needs attention"
-            : st->direct_enabled
-            ? "Accessible on your local network or VPN"
-            : "Share over LAN or VPN without Tailscale";
-        double sub_w = l->direct_toggle.x - text_x - 12.0;
-        tr_panel_draw_text_box(g, cr, dsub, text_x, l->share_card.y + 37.0,
-                               sub_w, 18.0, &f_hint, st->direct_error[0] ? pal->warning : pal->fg_secondary);
-
-        tr_panel_draw_toggle_switch(g, cr, l->direct_toggle, st->direct_enabled,
-                                    hovered.kind == TR_HIT_DIRECT_TOGGLE, pal);
-
-        if (st->direct_enabled) {
-            /* Crisp 1px hairline divider */
-            tr_panel_draw_hline(g, cr, l->share_card.x + (double)TR_CARD_PAD,
-                                l->share_card.x + l->share_card.w - (double)TR_CARD_PAD,
-                                l->share_card.y + 66.5, pal->divider);
-
-            /* Interface selector pill */
-            if (st->direct_addr_count > 0) {
-                bool addr_hot = (st->direct_addr_count > 1 && hovered.kind == TR_HIT_DIRECT_ADDR);
-                tr_panel_fill_stroke_rounded_rect(g, cr, l->direct_addr.x, l->direct_addr.y,
-                                                  l->direct_addr.w, l->direct_addr.h, 8.0,
-                                                  addr_hot ? pal->hover : tr_panel_rgba_with_alpha(pal->fg, 0.05),
-                                                  addr_hot ? pal->border_strong : pal->border, 1.0);
-                const char *ip = st->direct_addrs[st->direct_addr_index];
-                tr_panel_draw_text_box(g, cr, ip, l->direct_addr.x + 10.0, l->direct_addr.y,
-                                       l->direct_addr.w - 28.0, l->direct_addr.h, &f_mono, pal->fg);
-                if (st->direct_addr_count > 1) {
-                    tr_panel_draw_icon_chevron_down(g, cr, l->direct_addr.x + l->direct_addr.w - 13.0,
-                                                    l->direct_addr.y + l->direct_addr.h * 0.5, pal->fg_secondary);
-                }
-            } else {
-                tr_panel_draw_text_box(g, cr, "No active network connection",
-                                       l->direct_addr.x, l->direct_addr.y,
-                                       l->direct_addr.w, l->direct_addr.h, &f_hint, pal->fg_muted);
-            }
-
-            /* Direct Copy Link button (or Fix with AI when Direct Network has an error / no URL) */
-            bool has_durl = (st->direct_url[0] != '\0' && st->direct_error[0] == '\0');
-            tr_hit_kind_t dhit = has_durl ? TR_HIT_DIRECT_COPY : TR_HIT_AI_FIX;
-            tr_panel_draw_share_action_btn(g, cr, l->direct_copy, &f_btn, pal, has_durl,
-                                           has_durl && (now_ms < st->direct_copied_until_ms),
-                                           st->has_ai_cli, hovered.kind == dhit, pressed.kind == dhit);
-
-            /* Rotate Token icon button */
-            bool rot_hot = (hovered.kind == TR_HIT_DIRECT_ROTATE);
-            bool rot_prs = (pressed.kind == TR_HIT_DIRECT_ROTATE);
-            tr_panel_fill_stroke_rounded_rect(g, cr, l->direct_rotate.x, l->direct_rotate.y,
-                                              l->direct_rotate.w, l->direct_rotate.h, 8.0,
-                                              rot_prs ? pal->press : rot_hot ? pal->hover : tr_panel_rgba_with_alpha(pal->fg, 0.05),
-                                              rot_hot ? pal->border_strong : pal->border, 1.0);
-            tr_panel_draw_icon_refresh(g, cr, l->direct_rotate.x + l->direct_rotate.w * 0.5,
-                                       l->direct_rotate.y + l->direct_rotate.h * 0.5,
-                                       rot_hot ? pal->fg : pal->fg_secondary);
-
-            /* Direct QR Code Badge */
-            if (st->direct_qr_valid) {
-                tr_panel_draw_qr_badge(g, cr, l->direct_qr, st->direct_qr_buf, st->direct_qr_valid,
-                                       hovered.kind == TR_HIT_DIRECT_QR, pal);
-            }
+        if (st->direct_qr_valid) {
+            tr_panel_draw_qr_badge(g, cr, l->direct_qr, st->direct_qr_buf, st->direct_qr_valid,
+                                   hovered.kind == TR_HIT_DIRECT_QR, pal);
         }
     }
 
-    /* 5. My Devices section header */
-    tr_panel_draw_text_box(g, cr, "My Devices", l->content_x + (double)TR_OUTER_MARGIN + 2.0, l->peers_title_y,
-                           180.0, 20.0, &f_section, pal->fg_secondary);
-
-    /* 6. Peers Card */
-    tr_panel_draw_card(g, cr, l->peers_card, pal);
-
-    g->save(cr);
-    tr_panel_path_rounded_rect(g, cr, l->peers_card.x + 1.0, l->peers_card.y + (double)TR_PEERS_PAD_Y,
-                               l->peers_card.w - 2.0, l->peers_card.h - 2.0 * (double)TR_PEERS_PAD_Y,
-                               (double)TR_CARD_RADIUS - 3.0);
-    g->clip(cr);
-
-    if (st->peer_count == 0) {
-        tr_text_style_t f_empty = f_hint;
-        f_empty.align = TR_PANGO_ALIGN_CENTER;
-        tr_panel_draw_text_box(g, cr,
-                               st->peers_scanning ? "Scanning devices..." : "No TailRemote devices found",
-                               l->peers_card.x + 16.0, l->peers_card.y + l->peers_card.h * 0.5 - 12.0,
-                               l->peers_card.w - 32.0, 24.0, &f_empty, pal->fg_muted);
-    } else {
-        for (size_t i = 0; i < st->peer_count; ++i) {
-            const tr_panel_peer_t *peer = &st->peers[i];
-            tr_rect_t row = tr_panel_peer_row_rect(l, i, 0.0);
-            if (row.y + row.h - scroll_y < l->body_viewport.y ||
-                row.y - scroll_y > l->footer.y) {
-                continue;
-            }
-
-            bool row_hot = ((hovered.kind == TR_HIT_PEER_ROW ||
-                             hovered.kind == TR_HIT_PEER_NAME ||
-                             hovered.kind == TR_HIT_PEER_ACTION) &&
-                            hovered.peer_index == (int)i);
-            if (row_hot) {
-                tr_panel_set_color(g, cr, pal->hover);
-                g->rectangle(cr, row.x, row.y, row.w, row.h);
-                g->fill(cr);
-            }
-
-            if (i > 0) {
-                tr_panel_draw_hline(g, cr, row.x + 60.0,
-                                    row.x + row.w - ((double)TR_CARD_PAD - 1.0),
-                                    row.y + 0.5, pal->divider);
-            }
-
-            /* 34x34 device icon tile */
-            double tile_x = row.x + ((double)TR_CARD_PAD - 1.0);
-            double tile_y = row.y + (row.h - 34.0) * 0.5;
-            tr_panel_fill_stroke_rounded_rect(g, cr, tile_x, tile_y, 34.0, 34.0, 9.0,
-                                              peer->online ? pal->accent_bg : tr_panel_rgba_with_alpha(pal->fg, 0.05),
-                                              tr_panel_rgba_make(0, 0, 0, 0), 0.0);
-            tr_panel_draw_icon_device(g, cr, tile_x + 17.0, tile_y + 17.0, peer->is_desktop,
-                                      peer->online ? pal->accent_icon : pal->fg_muted);
-
-            bool has_action = peer->online || peer->can_wake;
-            tr_rect_t btn = tr_panel_peer_action_btn_rect(&row);
-            bool btn_hot = (has_action && hovered.kind == TR_HIT_PEER_ACTION && hovered.peer_index == (int)i);
-            bool btn_prs = (has_action && pressed.kind == TR_HIT_PEER_ACTION && pressed.peer_index == (int)i);
-
-            double text_x = row.x + 60.0;
-            double text_w = has_action
-                ? (btn.x - text_x - 12.0)
-                : ((row.x + row.w - ((double)TR_CARD_PAD - 1.0)) - text_x);
-            tr_panel_draw_text_box(g, cr, peer->hostname, text_x, row.y + 9.0, text_w, 21.0,
-                                   &f_peer, peer->online ? pal->fg : pal->fg_secondary);
-
-            bool peer_copied = (now_ms < peer->copied_until_ms);
-            bool has_wake_fb = (!peer->online && peer->wake_feedback[0] && now_ms < peer->wake_feedback_until_ms);
-
-            if (peer_copied) {
-                tr_panel_draw_dot_label(g, cr, text_x, row.y + 29.0, text_w,
-                                        pal->emerald, pal->emerald_fg, "Copied", &f_sub);
-            } else if (has_wake_fb) {
-                tr_rgba_t fb_col = peer->wake_feedback_is_err ? pal->warning : pal->emerald_fg;
-                tr_panel_draw_dot_label(g, cr, text_x, row.y + 29.0, text_w,
-                                        fb_col, fb_col, peer->wake_feedback, &f_sub);
-            } else if (peer->incoming) {
-                tr_panel_draw_dot_label(g, cr, text_x, row.y + 29.0, text_w,
-                                        pal->accent, pal->accent_icon, "Controlling this PC", &f_sub);
-            } else if (peer->online) {
-                int bars = 3;
-                if (peer->latency_ms >= 0) {
-                    bars = (peer->latency_ms < 60) ? 3 : (peer->latency_ms < 150 ? 2 : 1);
-                } else if (peer->is_relayed) {
-                    bars = 2;
-                }
-                tr_rgba_t bar_col = peer->is_relayed ? pal->warning : pal->emerald;
-                tr_panel_draw_signal_bars(g, cr, text_x, row.y + 42.5, bars,
-                                          bar_col, tr_panel_rgba_with_alpha(pal->fg, 0.18));
-
-                char sub[96];
-                if (peer->latency_ms >= 0 && peer->is_relayed && peer->relay[0]) {
-                    snprintf(sub, sizeof(sub), "%d ms · DERP (%s)", peer->latency_ms, peer->relay);
-                } else if (peer->latency_ms >= 0 && peer->is_peer_relay) {
-                    snprintf(sub, sizeof(sub), "%d ms · Peer relay", peer->latency_ms);
-                } else if (peer->latency_ms >= 0) {
-                    snprintf(sub, sizeof(sub), "%d ms", peer->latency_ms);
-                } else if (peer->is_relayed && peer->relay[0]) {
-                    snprintf(sub, sizeof(sub), "DERP (%s)", peer->relay);
-                } else if (peer->is_peer_relay) {
-                    snprintf(sub, sizeof(sub), "Peer relay");
-                } else {
-                    snprintf(sub, sizeof(sub), "Online");
-                }
-                double sub_x = text_x + 15.0;
-                double sub_avail = text_w - 15.0;
-                if (peer->is_relayed) {
-                    double stw = 0.0, sth = 0.0;
-                    double max_sw = sub_avail - 16.0;
-                    if (max_sw < 30.0) max_sw = 30.0;
-                    tr_panel_measure_text(g, cr, sub, &f_sub, max_sw, &stw, &sth);
-                    tr_panel_draw_text_box(g, cr, sub, sub_x, row.y + 29.0, max_sw, 18.0, &f_sub, pal->warning);
-                    tr_panel_draw_icon_question_circle(g, cr, sub_x + stw + 9.0, row.y + 38.0, pal->warning);
-                } else {
-                    tr_panel_draw_text_box(g, cr, sub, sub_x, row.y + 29.0, sub_avail, 18.0,
-                                           &f_sub, pal->fg_secondary);
-                }
-            } else {
-                char off_sub[64];
-                if (peer->last_seen_epoch > 0) {
-                    int64_t elapsed = now_epoch > peer->last_seen_epoch ? (now_epoch - peer->last_seen_epoch) : 0;
-                    if (elapsed < 60) {
-                        snprintf(off_sub, sizeof(off_sub), "Offline · just now");
-                    } else if (elapsed < 3600) {
-                        snprintf(off_sub, sizeof(off_sub), "Offline · %lldm ago", (long long)(elapsed / 60));
-                    } else if (elapsed < 86400) {
-                        snprintf(off_sub, sizeof(off_sub), "Offline · %lldh ago", (long long)(elapsed / 3600));
-                    } else {
-                        snprintf(off_sub, sizeof(off_sub), "Offline · %lldd ago", (long long)(elapsed / 86400));
-                    }
-                } else {
-                    snprintf(off_sub, sizeof(off_sub), "Offline");
-                }
-                tr_panel_draw_dot_label(g, cr, text_x, row.y + 29.0, text_w,
-                                        pal->fg_muted, pal->fg_muted, off_sub, &f_sub);
-            }
-
-            if (peer->online) {
-                bool connecting = (now_ms < peer->connecting_until_ms);
-                const char *plabel = connecting ? "Connecting..." : (peer->viewing ? "Show" : "Connect");
-                tr_panel_draw_secondary_btn(g, cr, btn, plabel, connecting, btn_hot, btn_prs, &f_pbtn, pal);
-            } else if (peer->can_wake) {
-                bool waking = (now_ms < peer->waking_until_ms);
-                tr_panel_draw_secondary_btn(g, cr, btn, waking ? "Waking..." : "Wake",
-                                            waking, btn_hot, btn_prs, &f_pbtn, pal);
-            }
-        }
-
-    }
     g->restore(cr);
     g->restore(cr);
 
@@ -574,7 +313,7 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
         tr_rect_t rect;
         bool body;
         for (int i = 0; tr_panel_focus_target(l, st, i, &hit, &rect, &body); ++i) {
-            if (hit.kind != focused.kind || hit.peer_index != focused.peer_index) continue;
+            if (hit.kind != focused.kind) continue;
             g->save(cr);
             if (body) {
                 g->rectangle(cr, l->body_viewport.x, l->body_viewport.y,

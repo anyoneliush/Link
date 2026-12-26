@@ -1,156 +1,8 @@
-#include "BrowserSelect.h"
 #include "PanelState.h"
 #include "WinFs.h"
 
 namespace panel_ui {
-namespace {
-std::wstring toLowerCopy(std::wstring_view s) {
-    std::wstring out(s);
-    for (auto &ch : out)
-        ch = towlower(ch);
-    return out;
-}
 
-bool focusExistingPeerWindow(const std::wstring &peerName) {
-    if (peerName.empty())
-        return false;
-    struct FindCtx {
-        HWND self;
-        std::wstring needle;
-        HWND found = nullptr;
-    } ctx{window, toLowerCopy(peerName), nullptr};
-
-    EnumWindows(
-        [](HWND hwnd, LPARAM lp) -> BOOL {
-            auto *c = reinterpret_cast<FindCtx *>(lp);
-            if (hwnd == c->self || !IsWindowVisible(hwnd))
-                return TRUE;
-            int len = GetWindowTextLengthW(hwnd);
-            if (len <= 0)
-                return TRUE;
-            std::wstring title(size_t(len) + 1, L'\0');
-            int got = GetWindowTextW(hwnd, title.data(), len + 1);
-            if (got <= 0)
-                return TRUE;
-            title.resize(size_t(got));
-            auto lower = toLowerCopy(title);
-            const std::wstring prefix = c->needle + L" \u00B7 ";
-            const std::wstring tightPrefix = c->needle + L" \u00B7";
-            if (lower.find(L"tailremote") != std::wstring::npos &&
-                (lower.rfind(prefix, 0) == 0 || lower.rfind(tightPrefix, 0) == 0)) {
-                c->found = hwnd;
-                return FALSE;
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&ctx));
-
-    if (!ctx.found)
-        return false;
-    if (IsIconic(ctx.found))
-        ShowWindow(ctx.found, SW_RESTORE);
-    SetForegroundWindow(ctx.found);
-    return true;
-}
-std::wstring findAppPathExe(const wchar_t *exeName) {
-    std::wstring subkey = L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\";
-    subkey += exeName;
-    const HKEY kRoots[] = {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-    for (HKEY root : kRoots) {
-        wchar_t buf[MAX_PATH]{};
-        DWORD sz = sizeof(buf);
-        if (RegGetValueW(root, subkey.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, buf, &sz) == ERROR_SUCCESS &&
-            buf[0] != L'\0') {
-            std::wstring path = normalizeExePath(buf);
-            if (!path.empty() && tv::fs::exists(path))
-                return path;
-        }
-    }
-    return {};
-}
-
-std::wstring findInKnownFolders(std::initializer_list<KNOWNFOLDERID> folders,
-                                std::initializer_list<const wchar_t *> relPaths) {
-    for (const wchar_t *rel : relPaths) {
-        for (const auto &folderId : folders) {
-            PWSTR folder = nullptr;
-            if (SUCCEEDED(SHGetKnownFolderPath(folderId, 0, nullptr, &folder)) && folder) {
-                auto candidate = tv::fs::join(folder, rel);
-                CoTaskMemFree(folder);
-                if (tv::fs::exists(candidate))
-                    return candidate;
-            }
-        }
-    }
-    return {};
-}
-
-std::wstring findInstalledBrowser(BrowserFamily family) {
-    switch (family) {
-    case BrowserFamily::Chrome:
-        if (auto p = findAppPathExe(L"chrome.exe"); !p.empty() && isRecognizedChromiumAppModeExe(p))
-            return p;
-        return findInKnownFolders(
-            {FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_LocalAppData},
-            {L"Google\\Chrome\\Application\\chrome.exe",
-             L"Google\\Chrome Beta\\Application\\chrome.exe",
-             L"Google\\Chrome Dev\\Application\\chrome.exe",
-             L"Google\\Chrome SxS\\Application\\chrome.exe"});
-    case BrowserFamily::Edge:
-        if (auto p = findAppPathExe(L"msedge.exe"); !p.empty())
-            return p;
-        return findInKnownFolders(
-            {FOLDERID_ProgramFilesX86, FOLDERID_ProgramFiles, FOLDERID_LocalAppData},
-            {L"Microsoft\\Edge\\Application\\msedge.exe",
-             L"Microsoft\\Edge Beta\\Application\\msedge.exe",
-             L"Microsoft\\Edge Dev\\Application\\msedge.exe",
-             L"Microsoft\\Edge SxS\\Application\\msedge.exe"});
-    case BrowserFamily::Brave:
-        if (auto p = findAppPathExe(L"brave.exe"); !p.empty())
-            return p;
-        return findInKnownFolders(
-            {FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_LocalAppData},
-            {L"BraveSoftware\\Brave-Browser\\Application\\brave.exe",
-             L"BraveSoftware\\Brave-Browser-Beta\\Application\\brave.exe",
-             L"BraveSoftware\\Brave-Browser-Nightly\\Application\\brave.exe"});
-    case BrowserFamily::Chromium:
-        if (auto p = findAppPathExe(L"chromium.exe"); !p.empty())
-            return p;
-        return findInKnownFolders(
-            {FOLDERID_LocalAppData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86},
-            {L"Chromium\\Application\\chrome.exe",
-             L"Chromium\\Application\\chromium.exe"});
-    case BrowserFamily::Helium:
-        if (auto p = findAppPathExe(L"helium.exe"); !p.empty())
-            return p;
-        return findInKnownFolders(
-            {FOLDERID_LocalAppData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86},
-            {L"imput\\Helium\\Application\\helium.exe",
-             L"imput\\Helium\\Application\\chrome.exe",
-             L"Helium\\Application\\helium.exe",
-             L"Helium\\Application\\chrome.exe"});
-    case BrowserFamily::Vivaldi:
-        if (auto p = findAppPathExe(L"vivaldi.exe"); !p.empty())
-            return p;
-        return findInKnownFolders(
-            {FOLDERID_LocalAppData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86},
-            {L"Vivaldi\\Application\\vivaldi.exe"});
-    }
-    return {};
-}
-
-std::wstring queryDefaultHttpsExe() {
-    wchar_t browser[MAX_PATH]{};
-    DWORD len = ARRAYSIZE(browser);
-    if (SUCCEEDED(AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, L"https", nullptr, browser, &len)) &&
-        len > 0) {
-        std::wstring clean = normalizeExePath(browser);
-        if (!clean.empty() && tv::fs::exists(clean))
-            return clean;
-    }
-    return {};
-}
-} // namespace
 LRESULT CALLBACK hoverProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR subclassId, DWORD_PTR) {
     if (msg == WM_ERASEBKGND)
         return 1;
@@ -219,12 +71,8 @@ void copyTextToClipboard(const std::wstring &text, UINT timerId, UINT durationMs
                 bool ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, mem);
                 CloseClipboard();
                 if (ok) {
-                    if (timerId == 2)
-                        tsCopied = true;
                     if (timerId == 4)
                         directCopied = true;
-                    if (timerId == 12)
-                        tsAiCopied = true;
                     if (timerId == 13)
                         dirAiCopied = true;
                     if (timerId) {
@@ -298,8 +146,6 @@ void copyAiPrompt(const std::wstring &context, const std::wstring &rawError, con
     copyTextToClipboard(prompt, timerId, 2000);
 }
 
-void copy() { copyTextToClipboard(model.url, 2); }
-
 void pumpDirectToggleQueue() {
     if (directToggleInFlight || !desiredDirectEnabled.has_value())
         return;
@@ -337,146 +183,8 @@ void sendDirectAction(std::string payload) {
     }).detach();
 }
 
-
-void beginDiscovery(bool background) {
-    if (discovering || IsIconic(window))
-        return;
-    if (background && model.url.empty() && model.directEnabled)
-        return;
-    discovering = true;
-    auto owner = window;
-    std::thread([owner, background] {
-        if (!IsWindow(owner)) return;
-        auto payload = std::make_unique<std::optional<std::vector<Peer>>>(discover(!background));
-        if (PostMessageW(owner, discovered, 1, (LPARAM)payload.get()))
-            payload.release();
-    }).detach();
-}
-
-void showPeers(std::optional<std::vector<Peer>> &result, bool complete) {
-    if (!complete) {
-        if (!result || result->size() <= peers.size())
-            return;
-        stalePeers = false;
-        peers = std::move(*result);
-        render(true);
-        return;
-    }
-    const bool prevStale = stalePeers;
-    stalePeers = !result;
-    bool changed = (stalePeers != prevStale);
-    if (result && *result != peers) {
-        changed = true;
-        std::wstring dns = (focused >= FirstPeer && size_t(focused - FirstPeer) < peers.size())
-            ? peers[focused - FirstPeer].dns
-            : L"";
-        peers = std::move(*result);
-        if (focused >= FirstPeer) {
-            auto peer = std::find_if(peers.begin(), peers.end(), [&](const Peer &p) { return p.dns == dns; });
-            focused = peer == peers.end() ? Login : FirstPeer + int(peer - peers.begin());
-        }
-        if (hovered >= FirstPeer) hovered = 0;
-        if (pressedControl >= FirstPeer) pressedControl = 0;
-        pressedPeerRelay = -1;
-        pressedPeerName = -1;
-    }
-    render(changed);
-}
-
-bool openUrl(const std::wstring &url, bool appMode) {
-    const std::wstring defaultExe = queryDefaultHttpsExe();
-    if (appMode) {
-        if (auto browser = resolveAppModeBrowser(defaultExe, findInstalledBrowser); !browser.empty()) {
-            const std::wstring arg = L"--app=" + url;
-            if ((INT_PTR)ShellExecuteW(window, L"open", browser.c_str(), arg.c_str(), nullptr, SW_SHOWNORMAL) > 32)
-                return true;
-        }
-    }
-    if (!defaultExe.empty() && !isSystemUrlWrapperExe(defaultExe)) {
-        const std::wstring arg = L"\"" + url + L"\"";
-        if ((INT_PTR)ShellExecuteW(window, L"open", defaultExe.c_str(), arg.c_str(), nullptr, SW_SHOWNORMAL) > 32)
-            return true;
-    }
-    return (INT_PTR)ShellExecuteW(window, nullptr, url.c_str(), nullptr, nullptr, SW_SHOWNORMAL) > 32;
-}
-
-void connectPeer(size_t i) {
-    if (i >= peers.size())
-        return;
-    const ULONGLONG now = GetTickCount64();
-    if (isPeerConnecting(peers[i].dns))
-        return;
-    auto armCooldown = [&](ULONGLONG ms) {
-        connectingPeers[peers[i].dns] = GetTickCount64() + ms;
-        ULONGLONG nextExpiry = 0;
-        const ULONGLONG cur = GetTickCount64();
-        for (const auto &kv : connectingPeers) {
-            if (kv.second > cur && (nextExpiry == 0 || kv.second < nextExpiry))
-                nextExpiry = kv.second;
-        }
-        if (nextExpiry > cur)
-            SetTimer(window, 9, UINT(nextExpiry - cur + 50), nullptr);
-        invalidateControl(FirstPeer + int(i));
-    };
-    if (focusExistingPeerWindow(peers[i].name)) {
-        armCooldown(600);
-        return;
-    }
-    auto url = L"https://" + peers[i].dns + L":7443";
-    if (openUrl(url, /*appMode=*/true)) {
-        armCooldown(3000);
-    } else {
-        MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
-                    MB_ICONWARNING);
-    }
-}
-
-void wakePeerAt(size_t i) {
-    if (i >= peers.size()) return;
-    const auto &peer = peers[i];
-    if (peer.available || !peer.canWake) return;
-    const std::wstring key = peerFeedbackKey(peer);
-    if (wakingPeers.count(key)) return;
-    wakingPeers[key] = true;
-    peerWakeFeedback.erase(key);
-    invalidateControl(FirstPeer + int(i));
-
-    const std::string peerQuery = !peer.id.empty() ? peer.id : (!peer.dns.empty() ? utf8(peer.dns) : peer.mac);
-    HWND owner = window;
-    std::string lang = model.language;
-    std::thread([owner, key, peerQuery, lang] {
-        auto res = panel::wakePeer(peerQuery);
-        auto payload = std::make_unique<WakeDonePayload>();
-        payload->key = key;
-        payload->ok = res.ok;
-        if (res.ok) {
-            auto host = res.via.empty()
-                ? tv::i18n::tr(lang, tv::i18n::Key::ThisPc)
-                : tv::i18n::toWide(res.via);
-            payload->text = tv::i18n::format(tv::i18n::tr(lang, tv::i18n::Key::DeviceWakeSentViaFmt), L"{host}", host);
-        } else {
-            const bool noRelay = res.error.find("no online TailRemote peer") != std::string::npos
-                || res.error.find("Not on ") != std::string::npos;
-            payload->text = tv::i18n::tr(lang, noRelay ? tv::i18n::Key::DeviceWakeNoRelay : tv::i18n::Key::DeviceWakeFailed);
-        }
-        if (!PostMessageW(owner, wakeDone, 0, reinterpret_cast<LPARAM>(payload.get()))) {
-            return;
-        }
-        payload.release();
-    }).detach();
-}
-
 void activate(int id) {
     if (!id || !controls[id].visible || !controls[id].enabled) return;
-    if (id >= FirstPeer) {
-        size_t idx = size_t(id - FirstPeer);
-        if (idx < peers.size() && !peers[idx].available) {
-            wakePeerAt(idx);
-        } else {
-            connectPeer(idx);
-        }
-        return;
-    }
     switch (id) {
     case RemoteUnlock: {
         bool enable = !model.remoteUnlock;
@@ -516,25 +224,6 @@ void activate(int id) {
         PostMessageW(window, WM_CLOSE, 0, 0);
         return;
     }
-    case TsOpenConsole:
-    case TsGetTailscale: {
-        const wchar_t *url = id == TsGetTailscale ? L"https://tailscale.com/download/windows"
-                                                : L"https://login.tailscale.com/admin/dns";
-        if (!openUrl(url)) {
-            MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
-                        MB_ICONWARNING);
-        }
-        return;
-    }
-    case TsCopyAiBtn: {
-        if (!model.networkError.empty()) {
-            std::wstring st = L"reachable=" + std::wstring(model.reachable ? L"true" : L"false") +
-                              L", directEnabled=" + std::wstring(model.directEnabled ? L"true" : L"false") +
-                              L", directPort=" + std::to_wstring(model.directPort);
-            copyAiPrompt(L"Tailscale host setup", model.networkError, st, 12);
-        }
-        return;
-    }
     case DirCopyAiBtn: {
         if (!model.directError.empty()) {
             std::wstring st = L"enabled=" + std::wstring(model.directEnabled ? L"true" : L"false") +
@@ -555,18 +244,6 @@ void activate(int id) {
             startUpdateInstall();
         } else {
             startUpdateCheck(true);
-        }
-        return;
-    }
-    case TabTailscale:
-    case TabDirect: {
-        ShareTab next = id == TabDirect ? ShareTab::Direct : ShareTab::Tailscale;
-        if (shareTab != next) {
-            shareTab = next;
-            saveShareTab(shareTab);
-            if (portWindow)
-                DestroyWindow(portWindow);
-            render();
         }
         return;
     }
@@ -610,7 +287,6 @@ void activate(int id) {
         refresh();
         return;
     }
-    case Copy: copy(); return;
     }
 }
 

@@ -14,42 +14,15 @@ static void drawControl(int id) {
     bool hot = (hovered == id) && enabled;
     bool pressed = (pressedControl == id) && hot;
 
-    if (id == SectionLabel || id == HostLabel || id == HintLabel ||
-        id == DirectTitle || id == DirectSubtitle || id == NoInterface ||
-        id == PeersTitle || id == EmptyLabel) {
-        IDWriteTextFormat *fmt = id == HostLabel || id == DirectTitle         ? fmtHost.Get()
-                                 : id == SectionLabel || id == PeersTitle    ? fmtMedium.Get()
+    if (id == SectionLabel || id == DirectTitle || id == DirectSubtitle || id == NoInterface) {
+        IDWriteTextFormat *fmt = id == DirectTitle                    ? fmtHost.Get()
+                                 : id == SectionLabel                ? fmtMedium.Get()
                                  : id == DirectSubtitle || id == NoInterface ? fmtSmall.Get()
-                                                                                        : fmtRegular.Get();
-        bool isErrHint = (id == HintLabel && model.url.empty() && !model.networkError.empty()) ||
-                         (id == DirectSubtitle && !model.directError.empty());
-        COLORREF col = id == HostLabel || id == DirectTitle ? ink
-                       : isErrHint                                                         ? warnOrange
-                                                                                           : muted;
-        bool wrapHint = (id == HintLabel && bh > px(22));
+                                                                      : fmtRegular.Get();
+        const bool isErrHint = id == DirectSubtitle && !model.directError.empty();
+        COLORREF col = id == DirectTitle ? ink : isErrHint ? warnOrange : muted;
         drawText(controls[id].text, fmt, 0.0f, 0.0f, float(bw), float(bh), col,
-                 DWRITE_TEXT_ALIGNMENT_LEADING, false, wrapHint);
-    } else if (id == TabTailscale || id == TabDirect) {
-        bool isTs = (id == TabTailscale);
-        bool selected = (isTs && shareTab == ShareTab::Tailscale) || (!isTs && shareTab == ShareTab::Direct);
-        bool active = isTs ? (!model.url.empty() && model.networkError.empty())
-                           : (model.directEnabled && model.directError.empty());
-        if (!selected && hot) {
-            fillRoundRect(0.0f, 0.0f, float(bw), float(bh), pxf(6.0f), btnHover, line, 0.0f, 0.0f);
-        }
-        std::wstring label = isTs ? L"Tailscale" : L"LAN / VPN";
-        auto *tf = selected ? fmtTabSemiBold.Get() : fmtTabMedium.Get();
-        float tw = measureTextWidth(label, tf);
-        float dotD = pxf(6.0f);
-        float gap = pxf(5.0f);
-        float totalW = dotD + gap + tw;
-        float startX = std::max(pxf(4.0f), (float(bw) - totalW) * 0.5f);
-        auto dotBr = active ? makeBrush(good) : makeBrush(muted, 0.35f);
-        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(startX + dotD * 0.5f, float(bh) * 0.5f),
-                                         dotD * 0.5f, dotD * 0.5f),
-                           dotBr.Get());
-        drawText(label, tf, startX + dotD + gap, 0.0f, float(bw) - (startX + dotD + gap), float(bh),
-                 selected ? ink : muted);
+                 DWRITE_TEXT_ALIGNMENT_LEADING);
     } else if (id == DirToggle) {
         drawToggleSwitch(0.0f, 0.0f, float(bw), float(bh), toggleAnim, hot, enabled);
     } else if (id == DirPortPill) {
@@ -76,26 +49,8 @@ static void drawControl(int id) {
                         sw, st.Get());
         rt->DrawLine(D2D1::Point2F(cx, cy + pxf(2.0f)), D2D1::Point2F(cx + pxf(3.4f), cy - pxf(1.6f)), br.Get(),
                         sw, st.Get());
-    } else if (id == TsOpenConsole) {
-        COLORREF fill = pressed ? (darkMode ? RGB(48, 64, 92) : RGB(220, 232, 255))
-                        : hot   ? (darkMode ? RGB(44, 58, 82) : RGB(228, 238, 255))
-                                : tint;
-        COLORREF edge = hot ? accent : (darkMode ? RGB(64, 88, 128) : RGB(196, 218, 252));
-        fillRoundRect(0.0f, 0.0f, float(bw), float(bh), pxf(9.0f), fill, edge, 1.0f, 1.0f);
-        auto name = controls[id].text;
-        float tw = measureTextWidth(name, fmtSemiBold.Get());
-        float gap = pxf(6.0f), arrowW = pxf(10.0f);
-        float totalW = tw + gap + arrowW;
-        float startX = std::max(pxf(10.0f), (float(bw) - totalW) * 0.5f);
-        COLORREF fg = hot ? theme.accentHover : accent;
-        drawText(name, fmtSemiBold.Get(), startX, 0.0f, tw + pxf(2.0f), float(bh), fg);
-        drawArrowUpRight(startX + tw + gap + arrowW * 0.5f, float(bh) * 0.5f, fg);
-    } else if (id == TsGetTailscale) {
-        COLORREF fg = (hot || pressed) ? theme.accentHover : accent;
-        drawText(controls[id].text, fmtRegular.Get(), 0.0f, 0.0f, float(bw), float(bh), fg,
-                 DWRITE_TEXT_ALIGNMENT_LEADING, hot || pressed, bh > px(22));
-    } else if (id == TsCopyAiBtn || id == DirCopyAiBtn) {
-        const bool isCopied = (id == TsCopyAiBtn) ? tsAiCopied : dirAiCopied;
+    } else if (id == DirCopyAiBtn) {
+        const bool isCopied = dirAiCopied;
         COLORREF fill = isCopied ? goodPill
                         : pressed ? tint
                         : hot     ? btnHover
@@ -126,7 +81,7 @@ static void drawControl(int id) {
         float pillW = std::min(float(bw), tw + pxf(34.0f));
         float pillL = 0.0f;
         float pillT = pxf(1.0f), pillH = float(bh) - pxf(2.0f);
-        bool ok = (!model.url.empty() || model.directEnabled) && model.displays > 0;
+        bool ok = model.directEnabled && model.directError.empty() && model.displays > 0;
         COLORREF dotCol = ok ? good : muted;
         COLORREF pillBg = highContrast ? bg : ok ? goodPill : tint;
         COLORREF pillFg = highContrast ? ink : ok ? goodText : muted;
@@ -191,161 +146,9 @@ static void drawControl(int id) {
         drawCheckbox(pxf(2.0f), cbY, cbSize, checked, hot, enabled);
         drawText(controls[id].text, fmtRegular.Get(), cbSize + pxf(8.0f), 0.0f,
                  float(bw) - cbSize - pxf(8.0f), float(bh), enabled ? muted : line);
-    } else if (id >= FirstPeer) {
-        size_t index = id - FirstPeer;
-        if (hot || pressed)
-            fillRoundRect(0, 0, float(bw), float(bh), pxf(12), pressed ? tint : rowHover, line, 0, 0);
-        if (index > 0) {
-            auto dbr = makeBrush(dividerLine);
-            rt->DrawLine(D2D1::Point2F(pxf(60.0f), 0.5f), D2D1::Point2F(float(bw) - pxf(14.0f), 0.5f),
-                            dbr.Get(), 1.0f);
-        }
-        const auto &peer = peers[index];
-        const bool isOffline = !peer.available;
-        const bool isControlling = !isOffline && !stalePeers && peerIsControlling(peer);
-        const bool isViewing = !isOffline && !stalePeers && peer.viewing && !isControlling;
-        const bool isCopied = !copiedPeerDns.empty() && copiedPeerDns == peer.dns;
-        const std::wstring fbKey = peerFeedbackKey(peer);
-        const auto fbIt = peerWakeFeedback.find(fbKey);
-        const bool hasWakeFeedback = isOffline && fbIt != peerWakeFeedback.end() && GetTickCount64() < fbIt->second.expiresAt;
-        const bool hasAction = !isOffline || peer.canWake;
-        auto connectLabel = hasAction ? peerActionLabel(peer) : std::wstring();
-        float labelW = hasAction ? measureTextWidth(connectLabel, fmtSemiBold.Get()) : 0.0f;
-        float btnW = peerActionButtonWidth(bw);
-        float btnH = pxf(28.0f);
-        float btnX = float(bw) - pxf(15.0f) - btnW, btnY = (float(bh) - btnH) * 0.5f;
-        float textRight = hasAction ? btnX : (float(bw) - pxf(15.0f));
-
-        float iconSize = pxf(34.0f);
-        float iconY = (float(bh) - iconSize) * 0.5f;
-        drawLaptopTile(pxf(14.0f), iconY, iconSize, iconSize, pxf(9.0f), isOffline, peer.deviceType == "desktop");
-        float nameW = std::max(pxf(60.0f), textRight - pxf(72.0f));
-        drawText(peer.name, fmtPeer.Get(), pxf(60.0f), pxf(8.0f), nameW, pxf(22.0f), ink);
-        if (isCopied) {
-            drawText(T(tv::i18n::Key::BtnCopied), fmtSmall.Get(),
-                     pxf(60.0f), pxf(29.0f), std::max(pxf(50.0f), textRight - pxf(72.0f)), pxf(18.0f), good);
-        } else if (hasWakeFeedback) {
-            float dotR = pxf(3.0f);
-            COLORREF fbColor = fbIt->second.isError ? warnOrange : good;
-            auto dotBr = makeBrush(fbColor);
-            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(pxf(63.0f), pxf(38.0f)), dotR, dotR), dotBr.Get());
-            drawText(fbIt->second.text, fmtSmall.Get(),
-                     pxf(71.0f), pxf(29.0f), std::max(pxf(50.0f), textRight - pxf(83.0f)), pxf(18.0f), fbColor);
-        } else if (isOffline) {
-            float dotR = pxf(3.0f);
-            auto dotBr = makeBrush(muted);
-            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(pxf(63.0f), pxf(38.0f)), dotR, dotR), dotBr.Get());
-            drawText(formatOfflineSubtitle(peer), fmtSmall.Get(),
-                     pxf(71.0f), pxf(29.0f), std::max(pxf(50.0f), textRight - pxf(83.0f)), pxf(18.0f), muted);
-        } else if (stalePeers) {
-            float dotR = pxf(3.0f);
-            auto dotBr = makeBrush(muted);
-            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(pxf(63.0f), pxf(38.0f)), dotR, dotR), dotBr.Get());
-            drawText(T(tv::i18n::Key::DeviceLastSeenOnline), fmtSmall.Get(),
-                     pxf(71.0f), pxf(29.0f), std::max(pxf(50.0f), btnX - pxf(83.0f)), pxf(18.0f), muted);
-        } else if (isControlling) {
-            float dotR = pxf(3.0f);
-            auto dotBr = makeBrush(accent);
-            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(pxf(63.0f), pxf(38.0f)), dotR, dotR), dotBr.Get());
-            drawText(T(tv::i18n::Key::DeviceControlling), fmtSmall.Get(),
-                     pxf(71.0f), pxf(29.0f), std::max(pxf(50.0f), textRight - pxf(83.0f)), pxf(18.0f), muted);
-        } else {
-            std::string relayRegion;
-            const bool isRelayed = peerRelayInfo(peer, relayRegion);
-            const int activeBars = peer.latencyMs
-                ? (*peer.latencyMs < 60 ? 3 : (*peer.latencyMs < 150 ? 2 : 1))
-                : (isRelayed ? 2 : 3);
-            auto activeBr = makeBrush(isRelayed ? warnOrange : good, 1.0f);
-            auto inactiveBr = makeBrush(ink, 0.18f);
-            const float barW = pxf(2.5f);
-            const float barGap = pxf(1.5f);
-            const float barR = pxf(1.0f);
-            const float baseX = pxf(60.0f);
-            const float baseBottom = pxf(43.0f);
-            for (int b = 0; b < 3; ++b) {
-                float barH = pxf(4.0f + float(b) * 3.0f);
-                float bx = baseX + float(b) * (barW + barGap);
-                D2D1_ROUNDED_RECT rr{D2D1::RectF(bx, baseBottom - barH, bx + barW, baseBottom), barR, barR};
-                rt->FillRoundedRectangle(rr, b < activeBars ? activeBr.Get() : inactiveBr.Get());
-            }
-            std::string relayTag;
-            std::wstring sub = peerRelaySubtitle(peer, relayTag);
-            const float subX = baseX + 3.0f * barW + 2.0f * barGap + pxf(5.0f);
-            if (isRelayed) {
-                const float iconR = pxf(5.5f);
-                const float iconGap = pxf(4.5f);
-                const float maxSubW = std::max(pxf(40.0f), btnX - subX - iconGap - iconR * 2.0f - pxf(10.0f));
-                const float textW = std::min(measureTextWidth(sub, fmtSmall.Get()), maxSubW);
-                drawText(sub, fmtSmall.Get(), subX, pxf(29.0f), maxSubW, pxf(18.0f), warnOrange);
-                const float cx = subX + textW + iconGap + iconR;
-                const float cy = pxf(38.0f);
-                auto ringBr = makeBrush(warnOrange, 0.85f);
-                auto qBr = makeBrush(warnOrange, 0.95f);
-                rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), iconR, iconR), ringBr.Get(), pxf(1.0f));
-                ComPtr<ID2D1PathGeometry> qGeom;
-                if (theme.d2dFactory && SUCCEEDED(theme.d2dFactory->CreatePathGeometry(&qGeom))) {
-                    ComPtr<ID2D1GeometrySink> sink;
-                    if (SUCCEEDED(qGeom->Open(&sink))) {
-                        sink->BeginFigure(D2D1::Point2F(cx - pxf(1.45f), cy - pxf(1.75f)), D2D1_FIGURE_BEGIN_HOLLOW);
-                        sink->AddBezier(D2D1::BezierSegment(
-                            D2D1::Point2F(cx - pxf(1.45f), cy - pxf(3.2f)),
-                            D2D1::Point2F(cx + pxf(1.55f), cy - pxf(3.2f)),
-                            D2D1::Point2F(cx + pxf(1.55f), cy - pxf(1.65f))));
-                        sink->AddBezier(D2D1::BezierSegment(
-                            D2D1::Point2F(cx + pxf(1.55f), cy - pxf(0.6f)),
-                            D2D1::Point2F(cx, cy - pxf(0.55f)),
-                            D2D1::Point2F(cx, cy + pxf(0.45f))));
-                        sink->EndFigure(D2D1_FIGURE_END_OPEN);
-                        sink->Close();
-                        auto st = roundStroke();
-                        rt->DrawGeometry(qGeom.Get(), qBr.Get(), pxf(1.1f), st.Get());
-                    }
-                }
-                rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy + pxf(2.55f)), pxf(0.68f), pxf(0.68f)), qBr.Get());
-            } else {
-                drawText(sub, fmtSmall.Get(), subX, pxf(29.0f),
-                         std::max(pxf(50.0f), btnX - subX - pxf(12.0f)), pxf(18.0f), isViewing ? good : muted);
-            }
-        }
-
-        if (hasAction) {
-            const bool isConnecting = isOffline ? (wakingPeers.count(fbKey) != 0) : isPeerConnecting(peers[index].dns);
-            const bool secondaryBtn = isViewing || isOffline;
-            COLORREF btnFg = secondaryBtn ? ink : accentText;
-            if (secondaryBtn) {
-                COLORREF pillBg = pressed ? (darkMode ? RGB(54, 58, 66) : RGB(230, 232, 238))
-                                : hot     ? btnHover
-                                          : (darkMode ? RGB(42, 46, 54) : RGB(244, 245, 248));
-                COLORREF pillEdge = hot ? muted : line;
-                fillRoundRect(btnX, btnY, btnW, btnH, pxf(8.0f), pillBg, pillEdge, 1.0f, 1.0f);
-            } else {
-                ensureShadows();
-                drawNineSliceShadow(compactGlowBmp.Get(), btnX, btnY, btnW, btnH, px(8), std::max(3, px(4)), pxf(1.5f));
-                COLORREF topC = isConnecting ? RGB(82, 134, 222)
-                              : pressed      ? RGB(32, 96, 212)
-                              : hot          ? RGB(48, 120, 242)
-                                             : RGB(45, 117, 240);
-                COLORREF botC = isConnecting ? RGB(96, 148, 232)
-                              : pressed      ? RGB(40, 106, 224)
-                              : hot          ? RGB(66, 138, 252)
-                                             : RGB(58, 130, 246);
-                fillGradientButton(btnX, btnY, btnW, btnH, pxf(8.0f), topC, botC, (pressed || isConnecting) ? 0.08f : 0.16f);
-            }
-            if (isConnecting) {
-                const std::wstring dots = L"\u00B7\u00B7\u00B7";
-                float dotsW = measureTextWidth(dots, fmtSemiBold.Get());
-                drawText(dots, fmtSemiBold.Get(), btnX + (btnW - dotsW) * 0.5f, btnY, dotsW + pxf(2.0f), btnH, btnFg);
-            } else {
-                float startX = btnX + (btnW - labelW) * 0.5f;
-                drawText(connectLabel, fmtSemiBold.Get(), startX, btnY, labelW + pxf(2.0f), btnH, btnFg);
-            }
-        }
     } else {
-        bool primary = (id == Copy || id == DirCopyBtn);
-        const QrCode *qrToDraw =
-            (id == QR && qr && !compact()) ? &*qr
-            : (id == DirQrBtn && directQr)         ? &*directQr
-                                                           : nullptr;
+        bool primary = (id == DirCopyBtn);
+        const QrCode *qrToDraw = (id == DirQrBtn && directQr) ? &*directQr : nullptr;
         if (qrToDraw) {
             int n = qrToDraw->getSize();
             if (n > 0) {
@@ -459,7 +262,7 @@ static void drawControl(int id) {
             }
         } else {
             auto name = controls[id].text;
-            bool copied = (id == Copy && tsCopied) || (id == DirCopyBtn && directCopied);
+            bool copied = id == DirCopyBtn && directCopied;
             COLORREF fg = !enabled ? muted : primary ? accentText : ink;
             if (primary && enabled) {
                 ensureShadows();
@@ -597,34 +400,22 @@ void paint() {
                             px(14), std::max(4, px(7)), pxf(2.0f));
         fillRoundRect(pxf(20.0f), pxf(cardTopF), pxf(float(width - 40)), pxf(cardH), pxf(14.0f), card, line,
                       borderAlpha);
-        if (shareTab == ShareTab::Tailscale) {
-            drawLaptopTile(pxf(36.0f), pxf(cardTopF + 15.0f), pxf(40.0f), pxf(40.0f), pxf(10.0f), false,
-                           model.deviceType == "desktop");
-        } else if (model.directEnabled && cardH >= 120.0f) {
+        if (model.directEnabled && cardH >= 120.0f) {
             auto divBr = makeBrush(dividerLine);
             const float divY = cardTopF + (model.directError.empty() ? 61.0f : 103.0f);
             rt->DrawLine(D2D1::Point2F(pxf(36.0f), pxf(divY)),
                             D2D1::Point2F(pxf(float(width - 36)), pxf(divY)), divBr.Get(), 1.0f);
         }
 
-        // My Devices grouped inset card with true Gaussian soft shadow
-        drawNineSliceShadow(cardShadowBmp.Get(), pxf(20.0f), pxf(float(deviceTop())), pxf(float(width - 40)),
-                            pxf(float(devicesCardHeight())), px(14), std::max(4, px(7)), pxf(2.0f));
-        fillRoundRect(pxf(20.0f), pxf(float(deviceTop())), pxf(float(width - 40)),
-                      pxf(float(devicesCardHeight())), pxf(14.0f), card, line, borderAlpha);
-
         drawControl(SectionLabel);
         rt->SetTransform(D2D1::Matrix3x2F::Identity());
         rt->PushAxisAlignedClip(D2D1::RectF(0, float(px(82)-scrollY), float(client.right),
                                             pxf(82 + cardH)-scrollY), D2D1_ANTIALIAS_MODE_ALIASED);
-        for (int id : {HostLabel, HintLabel, Copy, QR, TsOpenConsole, TsGetTailscale, TsCopyAiBtn, DirectTitle, DirToggle,
+        for (int id : {DirectTitle, DirToggle,
                        DirectSubtitle, DirCopyAiBtn, DirPortPill, DirAddrCombo, NoInterface, DirCopyBtn, DirResetBtn,
                        DirQrBtn})
             drawControl(id);
         rt->PopAxisAlignedClip();
-        drawControl(PeersTitle);
-        drawControl(EmptyLabel);
-        for (int id = FirstPeer; id < int(controls.size()); ++id) drawControl(id);
         rt->SetTransform(D2D1::Matrix3x2F::Identity());
         // Thin Direct2D overlay pill scrollbar on right edge when middle content overflows
         int maxSc = maxContentScroll();
@@ -644,14 +435,6 @@ void paint() {
         }
         rt->PopAxisAlignedClip();
 
-        // Fixed header centered segmented tab track
-        {
-            constexpr float kSegW = 178.0f, kSegH = 26.0f;
-            float segX = float((width - int(kSegW)) / 2);
-            fillRoundRect(pxf(segX), pxf(11.0f), pxf(kSegW), pxf(kSegH), pxf(8.0f), segTrack, line,
-                          highContrast ? 1.0f : darkMode ? 0.35f : 0.0f, 1.0f);
-        }
-
         // Fixed footer divider
         {
             auto dbr = makeBrush(line);
@@ -659,9 +442,7 @@ void paint() {
             rt->DrawLine(D2D1::Point2F(0.0f, fy), D2D1::Point2F(pxf(float(width)), fy), dbr.Get(), 1.0f);
         }
 
-        fillRoundRect(pxf(float((width - 178) / 2 + 2) + 88 * tabAnim), pxf(13), pxf(86), pxf(22), pxf(6),
-                      segSelected, line, highContrast ? 1.f : darkMode ? .85f : .45f);
-        for (int id : {StatusLabel, TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, FooterVersion, RemoteUnlock, Login})
+        for (int id : {StatusLabel, WinMinBtn, WinCloseBtn, FooterVersion, RemoteUnlock, Login})
             drawControl(id);
         const HRESULT endHr = rt->EndDraw();
         if (SUCCEEDED(endHr)) {

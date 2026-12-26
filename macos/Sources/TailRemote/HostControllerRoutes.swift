@@ -12,8 +12,11 @@ extension HostController {
 
     func authorizeSessionAccess(_ req: HostRequest, sessionID: String) throws {
         if req.local { return }
+        guard req.direct else {
+            throw PlatformError("Direct Network access required.", status: 403)
+        }
         let callerIP = Self.normalizeClientIP(req.clientIP)
-        if media.sessionAccess(sessionID: sessionID, callerIP: callerIP, direct: req.direct) == .forbidden {
+        if media.sessionAccess(sessionID: sessionID, callerIP: callerIP) == .forbidden {
             throw PlatformError("Session access denied.", status: 403)
         }
     }
@@ -28,9 +31,7 @@ extension HostController {
                 "deviceType": Self.localDeviceType,
                 "viewing": media.hasViewer(address: req.clientIP),
             ]
-            if !req.direct {
-                devicePayload["lan"] = WakeOnLAN.activeLANInterfaces().map(\.dictionary)
-            }
+            devicePayload["lan"] = WakeOnLAN.activeLANInterfaces().map(\.dictionary)
             return devicePayload
         case ("GET", "/api/control-state"):
             return ["viewing": media.hasViewer(address: req.clientIP)]
@@ -56,13 +57,11 @@ extension HostController {
 
     @inline(never)
     func buildStatusPayload(_ req: HostRequest, sessions: [[String: Any]], system: PlatformStatusCache.Snapshot) -> [String: Any] {
-        let localLANs = WakeOnLAN.activeLANInterfaces()
         var status: [String: Any] = [
             "name": deviceName,
             "platform": "macos",
-            "url": access?.url.absoluteString as Any,
             "sameDevice": isSameDeviceRequest(req),
-            "networkError": networkError as Any, "displayError": displayError as Any,
+            "displayError": displayError as Any,
             "screenRecording": system.screenRecording,
             "accessibility": AXIsProcessTrusted(),
             "launchAtLogin": system.launchAtLogin,
@@ -71,53 +70,20 @@ extension HostController {
             "codecs": media.supportedCodecs, "localSettings": req.local,
             "update": AppUpdater.shared.remoteStatusPayload(),
             "direct": directStatusPayload(includeToken: req.local),
-            "lan": localLANs.map(\.dictionary)
+            "lan": WakeOnLAN.activeLANInterfaces().map(\.dictionary)
         ]
-        if !req.direct {
-            let wakeable = wakeablePeersPayload(localLANs: localLANs)
-            if !wakeable.isEmpty { status["wakeablePeers"] = wakeable }
-        }
         if let error = media.lastSessionError { status["lastSessionError"] = error }
         return status
     }
 
     @inline(never)
     func handleWake(_ req: HostRequest) async throws -> Any {
-        guard !req.direct else { throw PlatformError("Tailnet access required.", status: 403) }
         let body = try JSONObject.decode(req.body)
-        let localName = deviceName
-        if req.local, let peerQuery = try JSONObject.optString(body, "peer"), !peerQuery.isEmpty {
-            let cached = WakeOnLAN.findCachedPeer(matching: peerQuery)
-            let targetInterfaces = WakeOnLAN.resolveInterfaces(for: peerQuery, cached: cached)
-            if !targetInterfaces.isEmpty {
-                let localLANs = WakeOnLAN.activeLANInterfaces()
-                let hasLocalMatch = targetInterfaces.contains {
-                    WakeOnLAN.matchesSubnet(interfaces: localLANs, subnet: $0.subnet, ip: $0.ip)
-                }
-                let accessPeers = access?.peers
-                let result: WakeResult = try await withCheckedThrowingContinuation { cont in
-                    DispatchQueue.global(qos: .userInitiated).async {
-                        let discovered = hasLocalMatch ? [] : ((try? PeerDiscovery.discoverSync(recent: [:], nodes: accessPeers)) ?? [])
-                        cont.resume(with: Result {
-                            try WakeOnLAN.wakeInterfaces(
-                                targetInterfaces, onlinePeers: discovered, localDeviceName: localName, localLANs: localLANs
-                            )
-                        })
-                    }
-                }
-                return ["ok": true, "mac": result.mac, "via": result.via, "relayed": result.relayed]
-            } else if let mac = WakeOnLAN.normalizeMAC(peerQuery) {
-                try WakeOnLAN.sendMagicPacket(mac: mac, broadcast: nil)
-                return ["ok": true, "mac": mac, "via": localName, "relayed": false]
-            } else {
-                throw PlatformError("No cached MAC address found for '\(peerQuery)'.", status: 404)
-            }
-        }
         guard let rawMAC = body["mac"] as? String, let mac = WakeOnLAN.normalizeMAC(rawMAC) else {
             throw PlatformError("Invalid MAC address. Expected XX:XX:XX:XX:XX:XX.", status: 400)
         }
         try WakeOnLAN.sendMagicPacket(mac: mac, broadcast: try JSONObject.optString(body, "broadcast"))
-        return ["ok": true, "mac": mac, "via": localName, "relayed": false]
+        return ["ok": true, "mac": mac, "via": deviceName, "relayed": false]
     }
 
     @inline(never)
@@ -149,7 +115,6 @@ extension HostController {
         let hevcLevel: Int?
         let maxCaptureSize: (width: Int, height: Int)?
         let trace: Bool
-        let switchDirection: Bool
         let clientID: String?
     }
 
@@ -185,58 +150,40 @@ extension HostController {
                 nil
             }
         let trace = try JSONObject.optBool(o, "trace") == true
-        let switchDirection = (try JSONObject.optBool(o, "switchDirection") == true) && !req.direct
         let rawClientID = try JSONObject.optString(o, "clientId")?.trimmingCharacters(in: .whitespacesAndNewlines)
         let clientID: String? = rawClientID.flatMap { $0.isEmpty ? nil : String($0.prefix(64)) }
         return ParsedOffer(
             sdp: sdp, display: display, fps: fps, audio: audio,
             maxBitrateMbps: maxBitrateMbps, showCursor: showCursor,
             codec: codec, preferredCodec: preferredCodec, hdr: hdr, hevcLevel: hevcLevel,
-            maxCaptureSize: maxCaptureSize, trace: trace, switchDirection: switchDirection,
+            maxCaptureSize: maxCaptureSize, trace: trace,
             clientID: clientID
         )
     }
 
     @inline(never)
     func handleOffer(_ req: HostRequest) async throws -> Any {
-        if req.direct {
-            guard directConfig.enabled, req.directToken == directConfig.token else {
-                throw PlatformError("Direct access has expired.", status: 401)
-            }
-        }
         guard !isSameDeviceRequest(req) else {
             throw PlatformError("This is your own Mac. Choose another desktop from the TailRemote menu.", status: 409)
         }
+        guard req.direct else {
+            throw PlatformError("Direct Network access required.", status: 403)
+        }
+        guard directConfig.enabled, req.directToken == directConfig.token else {
+            throw PlatformError("Direct access has expired.", status: 401)
+        }
         do {
             let parsed = try parseOffer(req)
-            let hostIPs: [String]
-            let viewer: TSAccess.Node?
-            if req.direct {
-                guard let hostIP = DirectNetwork.resolveHostIP(hostHeader: req.hostHeader, clientIP: req.clientIP) else {
-                    throw PlatformError("No active IPv4 interface available for Direct Network.", status: 500)
-                }
-                hostIPs = [hostIP]
-                viewer = nil
-            } else {
-                let link: TSAccess.Link
-                if let cached = try access?.cachedLink(from: req.clientIP) {
-                    link = cached
-                } else {
-                    link = try await withCheckedThrowingContinuation { cont in
-                        TSAccess.link(from: req.clientIP) { cont.resume(with: $0) }
-                    }
-                }
-                hostIPs = link.hostIPs
-                viewer = link.viewer
+            guard let hostIP = DirectNetwork.resolveHostIP(hostHeader: req.hostHeader, clientIP: req.clientIP) else {
+                throw PlatformError("No active IPv4 interface available for Direct Network.", status: 500)
             }
             let result = try await media.answer(
                 sdp: parsed.sdp, displayID: parsed.display, fps: parsed.fps,
                 maxBitrateMbps: parsed.maxBitrateMbps, showCursor: parsed.showCursor,
                 codec: parsed.codec, preferredCodec: parsed.preferredCodec, hdr: parsed.hdr, hevcLevel: parsed.hevcLevel,
                 maxCaptureSize: parsed.maxCaptureSize, audio: parsed.audio,
-                hostIPs: hostIPs, viewer: viewer, direct: req.direct,
-                ownerClientIP: Self.normalizeClientIP(req.clientIP),
-                switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace
+                hostIPs: [hostIP], ownerClientIP: Self.normalizeClientIP(req.clientIP),
+                clientID: parsed.clientID, trace: parsed.trace
             )
             return ["sessionID": result.sessionID, "sdp": result.sdp]
         } catch {

@@ -9,13 +9,11 @@ extern "C" {
 #endif
 
 typedef struct {
-    uint16_t port;              /* HTTP listen port (0 = ephemeral, default 7442) */
-    uint16_t https_port;        /* Tailscale serve HTTPS port (default 7443) */
+    uint16_t port;              /* Local HTTP control port (0 = ephemeral, default 7442) */
     const char *web_dir;        /* Path to static web/ assets */
     bool headless;              /* Ensure a headless Hyprland output if no display exists */
-    bool direct_mode;           /* Listen on 0.0.0.0 with session token auth instead of Tailscale Serve */
+    bool direct_mode;           /* Single-listener Direct mode (test helper; 0.0.0.0) */
     const char *direct_token;   /* Optional pre-set Direct Network token (auto-generated if NULL) */
-    bool no_serve;              /* Skip running `tailscale serve` automatically */
     bool allow_local_offer;     /* Allow /api/offer from 127.0.0.1 (for local testing) */
 } tr_host_config_t;
 
@@ -34,6 +32,7 @@ int tr_host_generate_direct_token(char *out, size_t cap);
 bool tr_host_is_short_direct_token(const char *token);
 void tr_host_format_direct_share_url(const char *ip, uint16_t port, const char *token,
                                      char *out, size_t cap);
+size_t tr_host_local_ipv4s(char out[][64], size_t max_out);
 
 #ifdef __cplusplus
 }

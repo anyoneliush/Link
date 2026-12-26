@@ -70,7 +70,6 @@ def start_mock_host(state: MockHostState) -> tuple[http.server.ThreadingHTTPServ
                     state.status_hits += 1
                     payload = {
                         "name": "omarchy-fuzz-host",
-                        "url": "https://omarchy-fuzz-host.tail9a2f.ts.net:7443",
                         "connections": 0,
                         "direct": {
                             "enabled": state.direct_enabled,
@@ -234,7 +233,6 @@ def build_isolated_env(tmp_dir: Path) -> dict[str, str]:
     env["XDG_CONFIG_HOME"] = str(cfg_dir)
     env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
     env["TAILREMOTE_PANEL_TRACE_MAPPED"] = "1"
-    env["TAILREMOTE_PANEL_NO_PEER_PROBE"] = "1"
     sig = detect_hyprland_sig(env)
     if sig:
         env["HYPRLAND_INSTANCE_SIGNATURE"] = sig
@@ -445,10 +443,6 @@ def run_l2_fuzz(
         if FATAL_RE.search(err or "") or FATAL_RE.search(out or ""):
             raise RuntimeError(f"L2 session {s_idx + 1} fatal output: {(err or out).strip()}")
 
-        if "[panel-fuzz] body-scroll PASS" not in out:
-            raise RuntimeError("L2 missing body scroll input checks")
-        if "[panel-fuzz] resize-during-drag PASS" not in out:
-            raise RuntimeError("L2 missing resize during scrollbar drag checks")
         match = PASS_RE.search(out or "")
         if not match:
             raise RuntimeError(f"L2 session {s_idx + 1} missing PASS marker in stdout: {(out or '').strip()}")
@@ -492,13 +486,6 @@ def run_l2_fuzz(
         raise RuntimeError(f"L2 RSS growth exceeded 32 MiB: start={start_rss}KiB end={end_rss}KiB")
     if direct_toggles <= 0:
         raise RuntimeError("L2 did not exercise Direct Network toggle endpoint")
-    launch_log = Path(env["XDG_CONFIG_HOME"]).parent / "webapp_launches.log"
-    webapp_launches = [
-        line.strip() for line in launch_log.read_text(encoding="utf-8").splitlines() if line.strip()
-    ] if launch_log.is_file() else []
-    if not webapp_launches or not all(u.startswith("https://") for u in webapp_launches):
-        raise RuntimeError(f"L2 expected valid https:// peer Connect launches, got {webapp_launches!r}")
-
     return {
         "sessions": len(sessions),
         "steps": total_done,
@@ -514,7 +501,6 @@ def run_l2_fuzz(
         "rss_delta_kb": rss_delta_kb,
         "direct_toggles": direct_toggles,
         "direct_rotates": direct_rotates,
-        "webapp_launches": len(webapp_launches),
     }
 
 
@@ -561,24 +547,6 @@ def read_png_rows(path: Path) -> tuple[int, list[bytes]]:
     return channels, rows
 
 
-def verify_body_scroll_images(directory: Path) -> None:
-    for mode in range(3):
-        images = [read_png_rows(directory / f"scroll-{mode}-{frame}.png") for frame in range(5)]
-        channels, top = images[0]
-        assert len(top) == 448 and len(top[0]) == 460 * channels
-        for _, rows in images[1:]:
-            assert rows[:46] == top[:46], "header moved with body"
-            assert rows[406:] == top[406:], "footer moved with body"
-        assert images[3][1] != top, "share focus ring missing"
-        assert images[4][1] != images[2][1], "peer focus ring missing"
-        shifted = images[1][1]
-        assert any(top[y] != shifted[y] for y in range(46, 406)), "body did not move"
-        for y in range(46, 342):
-            assert shifted[y][18 * channels:440 * channels] == top[y + 64][18 * channels:440 * channels], (
-                f"Share and My Devices must move together: mode={mode}, y={y}"
-            )
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description="Linux Wayland Hub UI L1+L2 Smoke & Seeded Fuzzer.")
     parser.add_argument("--bin", default="/tmp/tailremote-build/tailremote", help="Path to tailremote binary")
@@ -607,9 +575,6 @@ def main() -> int:
     server, mock_port = start_mock_host(state)
     tmp_dir = Path(tempfile.mkdtemp(prefix="tailremote-linux-panel-test-"))
     env = build_isolated_env(tmp_dir)
-    capture_dir = Path(env.get("TAILREMOTE_PANEL_SCROLL_CAPTURE", str(tmp_dir / "scroll")))
-    capture_dir.mkdir(parents=True, exist_ok=True)
-    env["TAILREMOTE_PANEL_SCROLL_CAPTURE"] = str(capture_dir)
     t_total = time.monotonic()
     deadline = t_total + ns.timeout
 
@@ -630,8 +595,6 @@ def main() -> int:
             clipped_log = tmp_dir / "clipped_actions.log"
             if clipped_log.exists() and clipped_log.read_text().strip():
                 raise RuntimeError(f"Clipped controls triggered actions: {clipped_log.read_text()}")
-            verify_body_scroll_images(capture_dir)
-            print("    Whole body scroll: input, focus, clipping and rendered images PASS")
             print(
                 f"    L2 PASS: sessions={l2['sessions']} steps={l2['steps']} frames={l2['frames']} "
                 f"fd={l2['fd_start']}->{l2['fd_end']} (peak={l2['fd_peak']}, delta={l2['fd_delta']:+d}) "

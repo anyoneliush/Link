@@ -2,58 +2,33 @@
 
 ## Security Model
 
-TailRemote is designed around peer-to-peer, end-to-end encrypted remote access:
+This fork is a **Direct-only** remote desktop host. Tailscale integration (install detection, CLI execution, Serve HTTPS, tailnet identity lookup, peer discovery, relayed wake, and Tailscale-specific peer filtering) has been removed.
 
-- **Tailscale mode (default)**: All signaling and media run directly over your private Tailscale WireGuard tailnet via Tailscale Serve HTTPS (`7443`) and WebRTC DTLS/SRTP, with no third-party relay servers and no TailRemote account.
-- **Direct Mode (LAN / VPN)**: Serves the web UI, authentication, and signaling over plain HTTP (no built-in TLS) using a host-generated access token, per-IP rate limiting, and `HttpOnly`/`SameSite` session cookies, with WebRTC DTLS/SRTP for media and data. Because HTTP authentication and WebRTC signaling are unencrypted, an active or passive attacker on an untrusted LAN can intercept the access token or session cookie, or perform a man-in-the-middle attack on signaling SDP (including DTLS fingerprints). Use Direct Mode only on a trusted private LAN or inside an encrypted VPN/mesh tunnel, and never expose the Direct Mode port to the public internet or untrusted networks.
-- **Privileged input (Remote Unlock)**: On macOS, uses a minimal local-only `SMAppService` LaunchDaemon that accepts input only from the authenticated local host process for the active console user. On Windows, runs via a `LocalSystem` Windows Service that launches the host in the active console session for Session 0, lock-screen capture, and SAS (`Ctrl+Alt+Del`) access, and requires a protected admin-only installation directory (such as the standard installer).
+- **Transport**: the web UI, authentication, signaling, and file-transfer control requests are served over **plain HTTP** on the Direct Network listener (default `0.0.0.0:7444`). Media uses WebRTC DTLS/SRTP, but signaling is not protected against an active on-path attacker. Use Direct Network only on a trusted LAN or inside an encrypted overlay such as WireGuard, ZeroTier, EasyTier, Headscale, or NetBird. Never port-forward the Direct listener to the public internet.
+- **Authentication**: a host-generated short access code (six Crockford characters, 30 bits from the system CSPRNG) bootstraps an HttpOnly session cookie. The token is transmitted in the bootstrap URL and is only as private as the HTTP transport. Rotate the token after exposing a share URL or when changing networks. Per-source-IP backoff is an in-memory abuse control, not a substitute for network isolation.
+- **Network boundary**: the Direct listener binds all IPv4 interfaces. Use a host firewall, an encrypted overlay, or `tailremote direct off` to restrict reachability. The loopback management API on `127.0.0.1:17581` requires a per-launch local key; it is not reachable from remote hosts.
+- **Authorized viewers**: anyone who can reach the host and possesses the current Direct token can view and control it. There is no secondary account approval, peer-name verification, or tailnet ACL. Treat the access URL as a password.
+- **Privileged input (Remote Unlock)**: optional on macOS and Windows. It is separate from the Direct transport and is not enabled by default. Keep OS signature/notarization and installer integrity controls in place when using it.
 
-## Explicitly Out of Scope
+## Out of Scope
 
-The following are intentional design boundaries and are not treated as security vulnerabilities:
+- Direct HTTP transport and the short access code are intentional design choices for private LAN/VPN use; reports that simply demonstrate plaintext capture or token guessing without a reproducible boundary bypass are expected limitations. See the network guidance above.
+- Removal of Tailscale is intentional; the absence of Tailscale ACLs, peer discovery, or Tailscale Wake-on-LAN relay is not a vulnerability.
+- Authorized viewer actions (input, clipboard, file upload/download, display changes, or triggering an available signed update) are expected behavior.
+- Transferred files intentionally do not receive Mark-of-the-Web/quarantine attributes.
 
-- **Tailnet peer trust**: In Tailscale mode, access control is delegated to Tailscale ACLs and node sharing. TailRemote is designed for unattended access and intentionally does not add per-session approval prompts or secondary account matching on top of Tailscale.
-- **Direct Mode transport and short codes**: Direct Mode is for trusted LAN/VPN networks only (plain HTTP signaling with a 6-character code and per-source exponential backoff).
-- **Authorized viewer actions**: Once a viewer is authorized to control the remote desktop, normal desktop actions (such as file uploads, clipboard sync, or triggering an official signed host update) are expected behavior, not privilege escalation.
-- **Personal file transfers**: Files transferred between your own devices intentionally omit forced Mark-of-the-Web or quarantine attributes.
-- **Update checks, locale packs, and unsigned test builds**: Periodic update checks contact `https://updates.tailremote.com/latest.json` and non-English web UI locale packs are fetched on demand from `https://dl.tailremote.com` and cached locally (no analytics or user tracking). Self-built or unsigned development builds intentionally skip release signature pinning.
-- **Unverified static/automated scans**: Reports must include a concrete, reproducible proof of concept against a running current release rather than unverified static-analysis or automated checklist output.
+## Privacy and External Requests
 
-## Release Integrity & Privacy
-
-- Official published releases on `github.com/LewisOrton/tailremote/releases` are built directly from public source on GitHub-hosted Actions runners and ship with SHA-256 checksums (`SHA256SUMS.txt`), GitHub build provenance attestations, and OS code signatures (Apple Developer ID signing and notarization on macOS; Authenticode EV on Windows when signing is configured; unsigned CI or fork builds are for testing only).
-- TailRemote collects zero telemetry, analytics, or user data (aside from standard HTTPS requests to `https://updates.tailremote.com/latest.json` for update checks and `https://dl.tailremote.com` for cached non-English web UI locale packs). All video, audio, and input stays peer-to-peer on your own network.
+No telemetry or analytics SDK is included. The host checks `https://updates.tailremote.com/latest.json` periodically and downloads update artifacts from its manifest, verifying the configured hash and platform code signature where available. Non-English web UI language packs may be fetched on demand from `https://dl.tailremote.com` and cached locally, exposing the normal request metadata (IP address, user agent, and origin) to that CDN. Media and input are exchanged directly between the viewer browser and the host over the selected LAN or overlay.
 
 ## Supported Versions
 
-Security fixes are released for the latest version of TailRemote.
-
-| Version | Supported |
-| :--- | :--- |
-| Latest release | Yes |
-| Older releases | No (please update to the latest release) |
-
-## Crash Dump & Diagnostic Privacy
-
-- **Do not attach `.dmp` process/memory dumps or public cloud-drive dump links to public GitHub issues**, as memory dumps may contain private paths, clipboard contents, or session data.
-- For public bug reports, share only redacted `tailremote status` output, `Copy for AI` diagnostics, or plain-text stack traces.
-- If a raw crash dump is requested for investigation, send it privately to **`hello@lewiso.com`** (prefer minimal thread/stack minidumps over full memory dumps). Dumps are deleted immediately after investigation.
+Security fixes are applied to the latest release of this fork. Older versions are not supported.
 
 ## Reporting a Vulnerability
 
-**Please do not report security vulnerabilities through public GitHub issues.**
+Do not publish exploit details or attach memory dumps containing private data in public issues. Use GitHub private vulnerability reporting on the fork repository, or contact the repository owner privately. Include the affected commit, platform, Direct Network configuration, and a reproducible description with sensitive values redacted.
 
-Instead, use **[GitHub Private Vulnerability Reporting (Security Advisories)](https://github.com/LewisOrton/tailremote/security/advisories/new)** to send a private report directly to Lewis Orton.
+## Release Integrity
 
-Please include:
-- A clear description of the vulnerability and potential impact
-- Steps to reproduce or a minimal proof of concept
-- Affected platform (macOS, Windows, Linux / Omarchy, or Web viewer) and TailRemote version
-
-I aim to acknowledge reports within 48 hours and coordinate a fix before public disclosure.
-
-## Security Acknowledgments
-
-Thanks to the following community members for responsibly reporting security improvements:
-
-- **v2.3.0**: @ATTILA-KRB, @BenjaminJornet, @gavinmcfall, @imateusdev, @Laertees, @Liam-G, @sancri430-dev, @stilwellj1983, @sudoBrandino
+Official releases should be built from a reviewed commit with pinned dependencies, clear build logs, SHA-256 checksums, and platform code signing/notarization. Self-built ad-hoc binaries do not have a verified publisher identity and should not be used for unattended production access.

@@ -9,13 +9,8 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <windows.h>
-#include <ctime>
-#include "HttpClient.h"
 #include "I18n.h"
-#include "Json.h"
-#include "SettingsStore.h"
 #include "SmallContainers.h"
-#include "Tailnet.h"
 #else
 #include <arpa/inet.h>
 #endif
@@ -28,12 +23,6 @@ int hexNibble(char c) {
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
-}
-
-std::string_view trimAscii(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
 }
 
 bool isValidMacBytes(const std::array<uint8_t, 6>& b) {
@@ -65,7 +54,7 @@ bool isExcludedIPv4(uint32_t addr) {
 
 bool isExcludedAdapterText(const std::string& lower) {
     static constexpr const char* kExcluded[] = {
-        "tailscale", "wintun", "wireguard", "zerotier", "tap-windows",
+        "wintun", "wireguard", "zerotier", "tap-windows",
         "virtualbox", "vmware", "hyper-v", "vethernet", "loopback",
         "teredo", "isatap", "6to4", "bluetooth"
     };
@@ -78,41 +67,6 @@ struct WsaGuard {
     WsaGuard() { WSADATA d{}; active = (WSAStartup(MAKEWORD(2, 2), &d) == 0); }
     ~WsaGuard() { if (active) WSACleanup(); }
 };
-
-bool relayWakeHttp(const std::string& dns, std::string_view mac, std::string_view broadcast,
-                   std::string& viaOut, std::string& errOut) {
-    if (dns.empty() || dns.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != std::string::npos) {
-        errOut = "Invalid relay host name.";
-        return false;
-    }
-    std::wstring hostW(dns.begin(), dns.end());
-    auto bodyDoc = MutJsonDoc::object();
-    bodyDoc.root().set("mac", mac);
-    if (!broadcast.empty()) bodyDoc.root().set("broadcast", broadcast);
-    std::string body = bodyDoc.dump();
-    std::wstring headers = L"Origin: https://" + hostW + L":7443\r\nContent-Type: application/json\r\n";
-
-    tv::http::RequestOptions opts;
-    opts.method = L"POST";
-    opts.path = L"/api/wake";
-    opts.headers = headers.c_str();
-    opts.body = body;
-    opts.secure = true;
-    opts.maxBytes = 32768;
-    auto resp = tv::http::requestDirect(hostW.c_str(), 7443, opts, 2000, 2000, 3000, 5000);
-    if (!resp.transportOk) {
-        errOut = "Relay peer did not respond.";
-        return false;
-    }
-    auto parsed = JsonDoc::parse(resp.body);
-    if (resp.status != 200) {
-        std::string e = parsed.isObject() ? parsed.root().str("error") : std::string();
-        errOut = !e.empty() ? std::move(e) : ("Relay peer returned HTTP " + std::to_string(resp.status) + ".");
-        return false;
-    }
-    if (parsed.isObject()) viaOut = parsed.root().str("via");
-    return true;
-}
 #endif
 
 } // namespace
@@ -228,21 +182,6 @@ const LanInterface* findMatchingLan(const std::vector<LanInterface>& interfaces,
     return nullptr;
 }
 
-bool matchesSubnet(const std::vector<LanInterface>& interfaces, std::string_view subnet, std::string_view ip) {
-    return findMatchingLan(interfaces, subnet, ip) != nullptr;
-}
-
-std::vector<LanInterface> resolveInterfaces(std::string_view query, const CachedPeerWol* cached) {
-    query = trimAscii(query);
-    if (auto explicitMac = normalizeMac(query)) {
-        if (cached) {
-            for (const auto& iface : cached->lan) if (iface.mac == *explicitMac) return {iface};
-        }
-        return {};
-    }
-    return cached ? cached->lan : std::vector<LanInterface>{};
-}
-
 #ifdef _WIN32
 
 std::vector<LanInterface> activeLanInterfaces() {
@@ -339,136 +278,6 @@ bool sendMagicPacket(std::string_view mac, std::string_view broadcast, std::stri
     }
     ::closesocket(sock);
     return sentCount > 0 ? true : fail("Could not send Wake-on-LAN packet.", 500);
-}
-
-std::vector<CachedPeerWol> loadCachedPeers() {
-    std::vector<CachedPeerWol> out;
-    auto doc = settings::read();
-    auto map = doc["wolPeers"];
-    if (!map.isObject()) return out;
-    map.forEachObject([&](std::string_view key, JsonVal val) {
-        if (!val.isObject()) return;
-        std::string name = val.str("name");
-        auto normMac = normalizeMac(val.str("mac"));
-        if (name.empty() || !normMac) return;
-        CachedPeerWol e{std::string(key), std::move(name), val.str("hostName"), val.str("dns"), val.str("deviceType", "laptop"),
-                        *normMac, val.str("ip"), val.str("broadcast"), val.str("subnet"), {}, val.i64("updatedAt", 0)};
-        val["lan"].forEachArray([&](JsonVal item) {
-            if (!item.isObject()) return;
-            auto m = normalizeMac(item.str("mac"));
-            std::string ip = item.str("ip"), bcast = item.str("broadcast");
-            uint32_t dummy = 0;
-            if (m && parseIPv4(ip, dummy) && isValidBroadcastIPv4(bcast)) {
-                e.lan.push_back({"", *m, std::move(ip), std::move(bcast), item.str("subnet")});
-            }
-        });
-        uint32_t dummy = 0;
-        if (e.lan.empty() && parseIPv4(e.ip, dummy) && isValidBroadcastIPv4(e.broadcast)) {
-            e.lan.push_back({"", e.mac, e.ip, e.broadcast, e.subnet});
-        }
-        out.push_back(std::move(e));
-    });
-    return out;
-}
-
-void cacheOnlinePeers(const std::vector<TailnetPeer>& peers) {
-    if (std::none_of(peers.begin(), peers.end(), [](const TailnetPeer& p) { return p.available && !p.lan.empty(); })) return;
-    const int64_t now = static_cast<int64_t>(std::time(nullptr));
-    settings::update([&](MutJsonVal root) {
-        auto map = root.ensureObj("wolPeers");
-        for (const auto& p : peers) {
-            const std::string key = p.id.empty() ? p.dns : p.id;
-            if (!p.available || p.lan.empty() || key.empty()) continue;
-            const auto& pri = p.lan.front();
-            auto entry = map.addObj(key.c_str());
-            entry.set("name", p.name.empty() ? p.dns : p.name).set("dns", p.dns)
-                 .set("deviceType", p.deviceType.empty() ? "laptop" : p.deviceType)
-                 .set("mac", pri.mac).set("ip", pri.ip).set("broadcast", pri.broadcast)
-                 .set("subnet", pri.subnet).set("updatedAt", now);
-            if (!p.hostName.empty()) {
-                entry.set("hostName", p.hostName);
-            }
-            auto arr = entry.addArr("lan");
-            for (const auto& l : p.lan) {
-                arr.pushObj().set("mac", l.mac).set("ip", l.ip).set("broadcast", l.broadcast).set("subnet", l.subnet);
-            }
-        }
-    });
-}
-
-std::optional<CachedPeerWol> findCachedPeer(std::string_view query) {
-    query = trimAscii(query);
-    if (query.empty()) return std::nullopt;
-    auto peers = loadCachedPeers();
-    const std::string lower = toLowerAscii(query);
-    const auto normMac = normalizeMac(query);
-    int bestRank = 7;
-    const CachedPeerWol* best = nullptr;
-    for (const auto& p : peers) {
-        int rank = 7;
-        if (normMac && (p.mac == *normMac || std::any_of(p.lan.begin(), p.lan.end(), [&](const LanInterface& l) { return l.mac == *normMac; }))) rank = 0;
-        else if (toLowerAscii(p.id) == lower) rank = 1;
-        else if (toLowerAscii(p.name) == lower) rank = 2;
-        else if (toLowerAscii(p.dns) == lower) rank = 3;
-        else {
-            auto dot = p.dns.find('.');
-            std::string shortDns = toLowerAscii(dot == std::string::npos ? p.dns : p.dns.substr(0, dot));
-            if (!shortDns.empty() && shortDns == lower) rank = 4;
-            else if (toLowerAscii(p.name).find(lower) != std::string::npos || toLowerAscii(p.dns).find(lower) != std::string::npos) rank = 5;
-        }
-        if (rank < bestRank) { bestRank = rank; best = &p; }
-    }
-    return best ? std::optional<CachedPeerWol>(*best) : std::nullopt;
-}
-
-WakeResult wakeInterfaces(const std::vector<LanInterface>& interfaces, std::string_view broadcastOverride,
-                          const std::vector<TailnetPeer>& onlinePeers, std::string_view localDeviceName,
-                          const std::vector<LanInterface>* localLans, LocalWakeHook localHook,
-                          RelayWakeHook relayHook, void* hookCtx) {
-    if (interfaces.empty()) return {false, false, {}, {}, "No cached LAN interfaces available for Wake-on-LAN.", 404};
-    if (!broadcastOverride.empty() && !isValidBroadcastIPv4(broadcastOverride)) {
-        return {false, false, {}, {}, "Invalid broadcast IPv4 address.", 400};
-    }
-    std::vector<LanInterface> discovered;
-    const auto& currentLans = localLans ? *localLans : (discovered = activeLanInterfaces());
-    for (const auto& iface : interfaces) {
-        const bool noSubnetInfo = iface.subnet.empty() && iface.ip.empty();
-        const LanInterface* matched = noSubnetInfo ? nullptr : findMatchingLan(currentLans, iface.subnet, iface.ip);
-        if (!noSubnetInfo && !matched) continue;
-        const std::string_view bcast = !broadcastOverride.empty()
-            ? broadcastOverride
-            : (matched && !matched->broadcast.empty() ? std::string_view(matched->broadcast) : std::string_view{});
-        std::string err;
-        int status = 500;
-        const bool sent = localHook
-            ? localHook(iface.mac, bcast, &currentLans, &err, &status, hookCtx)
-            : sendMagicPacket(iface.mac, bcast, &err, &status, &currentLans);
-        if (!sent) {
-            return {false, false, {}, {}, err.empty() ? "Could not send Wake-on-LAN packet." : std::move(err), status};
-        }
-        return {true, false, iface.mac, localDeviceName.empty() ? "This PC" : std::string(localDeviceName), {}, 200};
-    }
-    std::string lastErr;
-    for (const auto& iface : interfaces) {
-        for (const auto& peer : onlinePeers) {
-            if (!peer.available || peer.dns.empty() || !matchesSubnet(peer.lan, iface.subnet, iface.ip)) continue;
-            std::string via, err;
-            const bool sent = relayHook
-                ? relayHook(peer.dns, iface.mac, broadcastOverride, via, err, hookCtx)
-                : relayWakeHttp(peer.dns, iface.mac, broadcastOverride, via, err);
-            if (sent) {
-                return {true, true, iface.mac, via.empty() ? (peer.name.empty() ? peer.dns : peer.name) : std::move(via), {}, 200};
-            }
-            lastErr = std::move(err);
-        }
-    }
-    if (!lastErr.empty()) return {false, false, {}, {}, std::move(lastErr), 502};
-    std::string subnets;
-    for (size_t i = 0; i < interfaces.size(); ++i) {
-        if (i > 0) subnets += ", ";
-        subnets += !interfaces[i].subnet.empty() ? interfaces[i].subnet : interfaces[i].ip;
-    }
-    return {false, false, {}, {}, "Not on " + subnets + " and no online TailRemote peer on that LAN is available to relay Wake-on-LAN.", 409};
 }
 
 #endif

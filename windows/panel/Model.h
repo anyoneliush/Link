@@ -2,7 +2,6 @@
 #include "HttpClient.h"
 #include "I18n.h"
 #include "SettingsStore.h"
-#include "Tailnet.h"
 #include <windows.h>
 #include "Json.h"
 #include <cstdint>
@@ -12,24 +11,11 @@
 #include <memory>
 
 namespace panel {
-struct Peer {
-    std::wstring name, dns, url;
-    std::optional<int> latencyMs;
-    std::string networkPath;
-    std::string deviceType = "laptop";
-    bool viewing = false;
-    std::string id;
-    bool available = true;
-    bool canWake = false;
-    std::string mac;
-    std::string lastSeen;
-    bool operator==(const Peer &) const = default;
-};
 struct DirectAddress {
     std::wstring label, url, shareUrl, qrUrl;
 };
 struct Snapshot {
-    std::wstring name, networkError, url;
+    std::wstring name;
     int displays = 0, connections = 0;
     bool reachable = false, login = false, remoteUnlock = false, writeFailed = false;
     bool directEnabled = false;
@@ -37,12 +23,10 @@ struct Snapshot {
     std::wstring directError;
     std::vector<DirectAddress> directAddresses;
     std::string language = tv::i18n::detectSystemLanguage();
-    std::string deviceType = tv::deviceType();
     std::string skippedUpdateVersion;
     std::string updateState = "idle";
     std::string updateCurrent, updateAvailable, updateNotes;
     double updateProgress = 0.0;
-    std::vector<std::string> controllingPeerIds;
 };
 inline uint16_t apiPort() {
     static const uint16_t cached = []() -> uint16_t {
@@ -135,16 +119,8 @@ inline Snapshot fetch(std::optional<bool> setting) {
     auto status = statusDoc.root();
     s.skippedUpdateVersion = status.str("skippedUpdateVersion");
     s.name = wide(status.str("name"));
-    if (auto dt = status.str("deviceType"); !dt.empty()) s.deviceType = std::move(dt);
-    s.url = wide(status.str("url"));
-    s.networkError = wide(status.str("networkError"));
     s.displays = int(status["displays"].size());
     s.connections = status.i32("connections", 0);
-    status["sessions"].forEachArray([&](tv::JsonVal sess) {
-        if (!sess.isObject()) return;
-        auto pid = sess.str("peerId");
-        if (!pid.empty()) s.controllingPeerIds.push_back(std::move(pid));
-    });
     s.login = status.boolean("launchAtLogin", false);
     s.remoteUnlock = status.boolean("remoteUnlock", s.remoteUnlock);
     if (auto d = status["direct"]; d.isObject()) {
@@ -222,76 +198,5 @@ inline std::optional<tv::JsonDoc> startHostUpdateInstall(bool relaunchPanel, DWO
     }
     hostReachable = true;
     return doc;
-}
-inline std::optional<std::vector<Peer>> discover(bool refresh = false) {
-    const wchar_t *path = refresh ? L"/api/peers?refresh=1" : L"/api/peers";
-    const std::wstring headers = originHeader();
-    tv::http::RequestOptions opts;
-    opts.method = L"GET";
-    opts.path = path;
-    opts.headers = headers.c_str();
-    opts.maxBytes = 2 * 1024 * 1024;
-    auto resp = tv::http::requestDirect(L"127.0.0.1", apiPort(), opts, 2000, 2000, 2000, 30000);
-    if (!resp.transportOk || resp.truncated || resp.status != 200)
-        return {};
-    auto peersDoc = tv::JsonDoc::parse(resp.body);
-    if (!peersDoc)
-        return {};
-    std::vector<Peer> out;
-    peersDoc.root().forEachArray([&](tv::JsonVal p) {
-        auto dns = wide(p.str("dns"));
-        auto idStr = p.str("id");
-        if (dns.empty() && idStr.empty())
-            return;
-        if (!dns.empty() &&
-            dns.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.") !=
-                dns.npos)
-            return;
-        std::optional<int> latencyMs;
-        if (auto lat = p["latencyMs"]; lat.isInt()) latencyMs = lat.i32();
-        auto urlStr = p.str("url");
-        std::wstring url = urlStr.empty() ? (dns.empty() ? std::wstring() : (L"https://" + dns + L":7443")) : wide(urlStr);
-        std::string dtype = p.str("deviceType", "laptop") == "desktop" ? "desktop" : "laptop";
-        bool viewing = p.boolean("viewing", false);
-        bool available = p.boolean("available", true);
-        bool canWake = p.boolean("canWake", false);
-        std::string mac = p.str("mac");
-        std::string lastSeen = p.str("lastSeen");
-        out.push_back({wide(p.str("name", p.str("dns"))), dns, std::move(url), latencyMs, p.str("networkPath"),
-                       std::move(dtype), viewing, std::move(idStr), available, canWake, std::move(mac), std::move(lastSeen)});
-    });
-    return out;
-}
-struct WakeCallResult {
-    bool ok = false;
-    std::string via;
-    std::string error;
-};
-inline WakeCallResult wakePeer(const std::string &peerKey) {
-    WakeCallResult res;
-    auto bodyDoc = tv::MutJsonDoc::object();
-    bodyDoc.root().set("peer", peerKey);
-    std::string body = bodyDoc.dump();
-    const std::wstring headers = jsonHeaders();
-    tv::http::RequestOptions opts;
-    opts.method = L"POST";
-    opts.path = L"/api/wake";
-    opts.headers = headers.c_str();
-    opts.body = body;
-    opts.maxBytes = 32768;
-    auto resp = tv::http::requestDirect(L"127.0.0.1", apiPort(), opts, 2000, 2000, 3000, 12000);
-    if (!resp.transportOk) {
-        res.error = "TailRemote host did not respond.";
-        return res;
-    }
-    auto doc = tv::JsonDoc::parse(resp.body);
-    if (resp.status == 200 && doc.isObject() && doc.root().boolean("ok", false)) {
-        res.ok = true;
-        res.via = doc.root().str("via");
-        return res;
-    }
-    res.error = doc.isObject() ? doc.root().str("error") : "";
-    if (res.error.empty()) res.error = "Could not send Wake-on-LAN packet.";
-    return res;
 }
 } // namespace panel

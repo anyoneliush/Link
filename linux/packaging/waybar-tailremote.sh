@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-API_URL="${TAILREMOTE_API_URL:-http://127.0.0.1:7443/api/status}"
+API_URL="${TAILREMOTE_API_URL:-http://127.0.0.1:7442/api/status}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tailremote"
 LOCAL_KEY_FILE="${CONFIG_DIR}/local.key"
 LOCAL_KEY=""

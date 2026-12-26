@@ -256,8 +256,8 @@ static bool txt_has_key(const uint8_t *rdata, uint16_t rdlen, const char *key_eq
     return false;
 }
 
-static void verify_tailscale_records(const uint8_t *pkt, size_t len, uint32_t expect_ttl,
-                                     const char *expect_name) {
+static void verify_custom_url_records(const uint8_t *pkt, size_t len, uint32_t expect_ttl,
+                                      const char *expect_name) {
     CHECK(len >= 12);
     CHECK(rd_u16(pkt + 2) == 0x8400u);
     uint16_t total_rr = (uint16_t)(rd_u16(pkt + 6) + rd_u16(pkt + 10));
@@ -283,12 +283,12 @@ static void verify_tailscale_records(const uint8_t *pkt, size_t len, uint32_t ex
         } else if (rtype == 33) {
             saw_srv = true;
             CHECK(rdlen >= 6);
-            CHECK(rd_u16(pkt + off + 4) == 7443);
+            CHECK(rd_u16(pkt + off + 4) == 8443);
         } else if (rtype == 16) {
             saw_txt = true;
             CHECK(txt_contains(pkt + off, rdlen, name_kv));
             CHECK(txt_contains(pkt + off, rdlen, "os=Linux"));
-            CHECK(txt_contains(pkt + off, rdlen, "url=https://omarchy.tail1234.ts.net:7443"));
+            CHECK(txt_contains(pkt + off, rdlen, "url=https://omarchy.example.test:8443"));
             CHECK(!txt_has_key(pkt + off, rdlen, "host="));
             CHECK(!txt_has_key(pkt + off, rdlen, "port="));
             CHECK(!txt_has_key(pkt + off, rdlen, "scheme="));
@@ -347,7 +347,7 @@ int main(void) {
     memset(&compete_cfg, 0, sizeof(compete_cfg));
     snprintf(compete_cfg.display_name, sizeof(compete_cfg.display_name), "Omarchy Compete %ld", pid);
     snprintf(compete_cfg.host_ip, sizeof(compete_cfg.host_ip), "192.168.1.99");
-    compete_cfg.port = 7443;
+    compete_cfg.port = 8443;
     snprintf(compete_cfg.scheme, sizeof(compete_cfg.scheme), "http");
     {
         int lo = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -413,43 +413,43 @@ int main(void) {
     close(sock);
     tr_mdns_stop(mdns);
 
-    /* Tailscale Serve URL mode: announce, query, and live multicast round-trip */
-    tr_mdns_config_t ts_cfg;
-    memset(&ts_cfg, 0, sizeof(ts_cfg));
-    snprintf(ts_cfg.display_name, sizeof(ts_cfg.display_name), "Omarchy Box %ld-ts", pid);
-    snprintf(ts_cfg.host_ip, sizeof(ts_cfg.host_ip), "192.168.1.55");
-    ts_cfg.port = 7443;
-    snprintf(ts_cfg.url, sizeof(ts_cfg.url), "https://omarchy.tail1234.ts.net:7443");
+    /* Explicit custom URL mode: announce, query, and live multicast round-trip */
+    tr_mdns_config_t custom_cfg;
+    memset(&custom_cfg, 0, sizeof(custom_cfg));
+    snprintf(custom_cfg.display_name, sizeof(custom_cfg.display_name), "Omarchy Box %ld-custom", pid);
+    snprintf(custom_cfg.host_ip, sizeof(custom_cfg.host_ip), "192.168.1.55");
+    custom_cfg.port = 8443;
+    snprintf(custom_cfg.url, sizeof(custom_cfg.url), "https://omarchy.example.test:8443");
 
-    char ts_fqdn[128];
-    snprintf(ts_fqdn, sizeof(ts_fqdn), "%s._tailremote._tcp.local", ts_cfg.display_name);
+    char custom_fqdn[128];
+    snprintf(custom_fqdn, sizeof(custom_fqdn), "%s._tailremote._tcp.local", custom_cfg.display_name);
 
-    ann_len = tr_mdns_build_announce(&ts_cfg, 120, pkt, sizeof(pkt));
-    verify_tailscale_records(pkt, ann_len, 120, ts_cfg.display_name);
+    ann_len = tr_mdns_build_announce(&custom_cfg, 120, pkt, sizeof(pkt));
+    verify_custom_url_records(pkt, ann_len, 120, custom_cfg.display_name);
 
     qlen = build_query(q, sizeof(q), 0x5678, "_tailremote._tcp.local", 12, 1);
-    rlen = tr_mdns_handle_query(&ts_cfg, q, qlen, 54321, resp, sizeof(resp), &unicast);
+    rlen = tr_mdns_handle_query(&custom_cfg, q, qlen, 54321, resp, sizeof(resp), &unicast);
     CHECK(rlen > 0 && unicast);
     CHECK(rd_u16(resp) == 0x5678);
-    verify_tailscale_records(resp, rlen, 10, ts_cfg.display_name);
+    verify_custom_url_records(resp, rlen, 10, custom_cfg.display_name);
 
-    tr_mdns_t *ts_mdns = tr_mdns_start(&ts_cfg);
-    CHECK(ts_mdns != NULL);
-    CHECK(tr_mdns_matches(ts_mdns, &ts_cfg));
-    CHECK(!tr_mdns_matches(ts_mdns, &cfg));
+    tr_mdns_t *custom_mdns = tr_mdns_start(&custom_cfg);
+    CHECK(custom_mdns != NULL);
+    CHECK(tr_mdns_matches(custom_mdns, &custom_cfg));
+    CHECK(!tr_mdns_matches(custom_mdns, &cfg));
 
-    int ts_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    CHECK(ts_sock >= 0);
+    int custom_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    CHECK(custom_sock >= 0);
     qlen = build_query(q, sizeof(q), 0xCAFE, "_tailremote._tcp.local", 12, 1);
-    sent = sendto(ts_sock, q, qlen, 0, (const struct sockaddr *)&dst, sizeof(dst));
+    sent = sendto(custom_sock, q, qlen, 0, (const struct sockaddr *)&dst, sizeof(dst));
     CHECK(sent == (ssize_t)qlen);
-    got = recv_instance_response(ts_sock, 0xCAFE, ts_fqdn, resp, sizeof(resp), 2000);
+    got = recv_instance_response(custom_sock, 0xCAFE, custom_fqdn, resp, sizeof(resp), 2000);
     CHECK(got > 12);
     CHECK(rd_u16(resp) == 0xCAFE);
-    verify_tailscale_records(resp, (size_t)got, 10, ts_cfg.display_name);
+    verify_custom_url_records(resp, (size_t)got, 10, custom_cfg.display_name);
 
-    close(ts_sock);
-    tr_mdns_stop(ts_mdns);
+    close(custom_sock);
+    tr_mdns_stop(custom_mdns);
     tr_mdns_stop(compete_mdns);
 
     printf("test_mdns: ALL PASSED\n");

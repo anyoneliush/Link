@@ -24,9 +24,6 @@ final class HostController {
         return await self.dropProbe.pasteAt(normX: normX, normY: normY, displayID: displayID)
     }
     var deviceName: String { Host.current().localizedName ?? "Mac" }
-    var access: TSAccess?
-    var peersDiscoverer: (@Sendable ([TSAccess.Node], Bool) async throws -> [[String: Any]])?
-    var networkError: String?
     var displayError: String?
     var directConfig: DirectNetworkConfig = SettingsStore.loadDirectNetwork()
     private var directListening = false
@@ -217,9 +214,7 @@ final class HostController {
     }
 
     func isSameDeviceRequest(_ req: HostRequest) -> Bool {
-        if req.local { return true }
-        if req.direct { return false }
-        return req.clientIP.map { access?.addresses.contains($0) == true } == true
+        req.local
     }
 
     func handle(_ req: HostRequest) async -> HostResponse {
@@ -234,21 +229,6 @@ final class HostController {
                 let system = await PlatformStatusCache.shared.snapshot()
                 let sessions = await media.sessionSummaries()
                 response = buildStatusPayload(req, sessions: sessions, system: system)
-            case ("GET", "/api/peers"):
-                guard !req.direct else { throw PlatformError("Tailnet access required.", status: 403) }
-                guard let access, access.online else {
-                    response = [[String: Any]]()
-                    break
-                }
-                let forceRefresh = req.query["refresh"] == "1"
-                if let peersDiscoverer {
-                    response = try await peersDiscoverer(access.peers, forceRefresh)
-                } else {
-                    response = try await PeerDiscovery.discoverJSONPayload(
-                        nodes: access.peers,
-                        forceRefresh: forceRefresh
-                    )
-                }
             case ("POST", "/api/wake"):
                 response = try await handleWake(req)
             case ("POST", "/api/update/check"):
@@ -295,8 +275,6 @@ final class HostController {
                 throw PlatformError("Unknown endpoint.", status: 404)
             }
             return try .json(response)
-        } catch is ReverseControlActive {
-            return .error("Another device is already controlling this host.", status: 409, code: "reverse-control")
         } catch let error as PlatformError {
             return .error(error.localizedDescription, status: error.status)
         } catch {
@@ -304,43 +282,4 @@ final class HostController {
         }
     }
 
-    func wakeablePeersPayload(localLANs: [LANInterface], wolCacheURL: URL = SettingsStore.defaultURL) -> [[String: Any]] {
-        guard !localLANs.isEmpty else { return [] }
-        let cached = WakeOnLAN.loadCachedPeers(from: wolCacheURL)
-        guard !cached.isEmpty else { return [] }
-        let peersByID = Dictionary(uniqueKeysWithValues: (access?.peers ?? []).map { ($0.ID, $0) })
-        return cached.values
-            .compactMap { entry -> [String: Any]? in
-                let node = peersByID[entry.id]
-                guard node?.Online != true else { return nil }
-                var matchedTarget: LANInterface?
-                var matchedLocal: LANInterface?
-                for iface in entry.lan {
-                    if let local = WakeOnLAN.findMatchingLAN(interfaces: localLANs, subnet: iface.subnet, ip: iface.ip) {
-                        matchedTarget = iface
-                        matchedLocal = local
-                        break
-                    }
-                }
-                guard let matched = matchedTarget, let local = matchedLocal else { return nil }
-                let broadcast = local.broadcast.isEmpty ? matched.broadcast : local.broadcast
-                var item: [String: Any] = [
-                    "id": entry.id,
-                    "name": entry.name,
-                    "mac": matched.mac,
-                    "broadcast": broadcast,
-                    "subnet": matched.subnet
-                ]
-                if let dt = entry.deviceType, !dt.isEmpty { item["deviceType"] = dt }
-                if let rawLastSeen = node?.LastSeen, PeerDiscovery.parseRFC3339(rawLastSeen) != nil {
-                    item["lastSeen"] = rawLastSeen
-                }
-                return item
-            }
-            .insertionSorted {
-                let lhs = ($0["name"] as? String) ?? ""
-                let rhs = ($1["name"] as? String) ?? ""
-                return lhs.localizedStandardCompare(rhs) == .orderedAscending
-            }
-    }
 }

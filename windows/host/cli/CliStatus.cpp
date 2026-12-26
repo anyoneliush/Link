@@ -1,6 +1,5 @@
 #include "CliInternal.h"
 #include "DirectNetwork.h"
-#include "Tailnet.h"
 #include "media/VirtualDisplayPolicy.h"
 #include <windows.h>
 #include <algorithm>
@@ -9,36 +8,6 @@
 
 namespace tv::cli {
 namespace {
-
-struct PeerDiscovery {
-    std::vector<std::string> lines;
-    std::string error;
-};
-
-PeerDiscovery discoverPeerLines() {
-    PeerDiscovery out;
-    auto res = readTailnet();
-    if (!res.ok()) {
-        out.error = res.error.empty() ? "Could not query Tailscale." : res.error;
-        return out;
-    }
-    auto found = availableDesktops(res.net.peers);
-    for (const auto& peer : found) {
-        if (peer.dns.empty()) continue;
-        std::string name = peer.name.empty() ? peer.dns : peer.name;
-        std::string meta;
-        if (!peer.os.empty()) meta += peer.os + ", ";
-        meta += "online";
-        std::string route = peer.networkPath;
-        if (peer.latencyMs) {
-            if (!route.empty()) route += " ";
-            route += std::to_string(*peer.latencyMs) + "ms";
-        }
-        if (!route.empty()) meta += ", " + route;
-        out.lines.push_back(name + " (" + meta + "): https://" + peer.dns + ":7443");
-    }
-    return out;
-}
 
 std::string windowsVersionString() {
     using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
@@ -57,10 +26,8 @@ std::string windowsVersionString() {
 
 } // namespace
 
-int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
+int emitStatus(const JsonDoc& statusDoc) {
     auto status = statusDoc.root();
-    std::string url = status.str("url");
-    std::string netErr = status.str("networkError");
     auto updateObj = status["update"];
     std::string version = updateObj.str("current");
     if (version.empty()) version = updateObj.str("currentVersion");
@@ -73,11 +40,11 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
     const bool directReady = directEnabled && directListening && directErr.empty();
 
     std::vector<std::string> actions;
-    if (url.empty() && !directReady) {
+    if (!directReady) {
         if (directEnabled && !directErr.empty()) {
             actions.push_back(directErr);
         } else {
-            actions.push_back(netErr.empty() ? "Connect Tailscale and enable HTTPS on your tailnet." : netErr);
+            actions.push_back("Direct Network is disabled. Run `tailremote direct on`.");
         }
     }
     if (!displays.isArray() || displays.size() == 0) {
@@ -85,34 +52,6 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
     }
     const bool ready = actions.empty();
     std::vector<std::string> hints;
-    {
-        std::vector<std::string> relayedRegions;
-        bool anyRelayed = false;
-        status["sessions"].forEachArray([&](JsonVal sess) {
-            const std::string path = sess.str("networkPath");
-            if (path.rfind("relay:", 0) == 0) {
-                anyRelayed = true;
-                std::string region = path.substr(6);
-                if (!region.empty() &&
-                    std::find(relayedRegions.begin(), relayedRegions.end(), region) == relayedRegions.end()) {
-                    relayedRegions.push_back(std::move(region));
-                }
-            }
-        });
-        if (anyRelayed) {
-            std::string derp = "DERP";
-            if (!relayedRegions.empty()) {
-                derp += " (";
-                for (size_t i = 0; i < relayedRegions.size(); ++i) {
-                    if (i > 0) derp += ", ";
-                    derp += relayedRegions[i];
-                }
-                derp += ")";
-            }
-            hints.push_back("Active session is relayed via " + derp +
-                            ". Run `tailscale netcheck` and check proxy bypass (Tailscale app, 100.64.0.0/10, fd7a:115c:a1e0::/48), IPv6, or router UPnP/NAT-PMP.");
-        }
-    }
 
     std::fprintf(stdout, "Device:   %s\n", status.str("name", "This PC").c_str());
     if (!version.empty()) {
@@ -156,7 +95,6 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
         std::fprintf(stdout, "Host:     %s\n", hostLine.c_str());
     }
     std::fprintf(stdout, "Status:   %s\n", ready ? "Ready" : "Action required");
-    std::fprintf(stdout, "URL:      %s\n", url.empty() ? "(unavailable)" : url.c_str());
     if (directEnabled) {
         auto d = status["direct"];
         std::fprintf(stdout, "Direct:   enabled (port %d)\n", d.i32("port", int(DirectConfig::kDefaultPort)));
@@ -220,7 +158,6 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
             const std::string codec = sess.str("codec");
             const std::string capture = sess.str("capture");
             const std::string colorConvert = sess.str("colorConvert");
-            const std::string networkPath = sess.str("networkPath");
             const bool isDirect = sess.boolean("direct", false);
             const std::string connState = sess.str("connectionState");
             const std::string iceState = sess.str("iceState");
@@ -245,9 +182,7 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
             if (!colorConvert.empty()) {
                 meta.push_back(colorConvert);
             }
-            if (!networkPath.empty()) {
-                meta.push_back(networkPath);
-            } else if (isDirect) {
+            if (isDirect) {
                 meta.push_back("direct");
             }
             if (!connState.empty()) {
@@ -281,19 +216,6 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
     if (!lastSessionErr.empty()) {
         std::fprintf(stdout, "LastError: %s\n", lastSessionErr.c_str());
     }
-    if (includePeers) {
-        auto peers = discoverPeerLines();
-        if (!peers.error.empty()) {
-            std::fprintf(stdout, "Peers:    unavailable (%s)\n", peers.error.c_str());
-        } else if (peers.lines.empty()) {
-            std::fputs("Peers:    none\n", stdout);
-        } else {
-            std::fputs("Peers:\n", stdout);
-            for (const auto& line : peers.lines) {
-                std::fprintf(stdout, "  - %s\n", line.c_str());
-            }
-        }
-    }
     if (!actions.empty()) {
         std::fputs("\nAction required:\n", stdout);
         for (const auto& item : actions) {
@@ -317,22 +239,11 @@ int runStatus() {
     auto status = fetchStatus();
     if (!status) {
         std::fputs("Status:   Not running\n", stderr);
-        auto peers = discoverPeerLines();
-        if (!peers.error.empty()) {
-            std::fprintf(stderr, "Peers:    unavailable (%s)\n", peers.error.c_str());
-        } else if (peers.lines.empty()) {
-            std::fputs("Peers:    none\n", stderr);
-        } else {
-            std::fputs("Peers:\n", stderr);
-            for (const auto& line : peers.lines) {
-                std::fprintf(stderr, "  - %s\n", line.c_str());
-            }
-        }
         std::fputs("\nAction required:\n  - TailRemote is not running. Run `tailremote start`.\n", stderr);
         std::fflush(stderr);
         return 1;
     }
-    return emitStatus(*status, true);
+    return emitStatus(*status);
 }
 
 } // namespace tv::cli

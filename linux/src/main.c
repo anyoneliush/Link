@@ -6,7 +6,6 @@
 #include "tr_omarchy.h"
 #include "panel/tr_panel.h"
 #include "tr_settings.h"
-#include "tr_tailscale.h"
 #include "util/tr_diag.h"
 #include "util/tr_hypr.h"
 
@@ -76,8 +75,8 @@ static void print_help(void) {
         "  tailremote direct status           Show Direct Network status and share URLs\n"
         "  tailremote direct token            Print the Direct Network access token\n"
         "  tailremote update [--check]        Check for updates and install if available\n"
-        "  tailremote wake <peer|mac> [--broadcast <ip>]\n"
-        "                                     Send Wake-on-LAN packet to an offline peer or MAC\n"
+        "  tailremote wake <mac> [--broadcast <ip>]\n"
+        "                                     Send a Wake-on-LAN packet on the local LAN\n"
         "  tailremote panel [options]         Open the native Wayland / Omarchy Hub UI\n"
         "  tailremote up [options]            Run the TailRemote host server in the foreground\n"
         "  tailremote --version, -v           Print version\n"
@@ -89,12 +88,10 @@ static void print_help(void) {
         "  --scale <1..4>                     Scale factor for --render-preview (default: 2)\n\n"
         "Options for 'up':\n"
         "  --port <N>                         Local HTTP listen port (default: 7442)\n"
-        "  --https-port <N>                   Tailscale Serve HTTPS port (default: 7443)\n"
         "  --web-dir <DIR>                    Path to web/ static assets\n"
         "  --headless                         Create a headless Hyprland output if no display exists\n"
-        "  --direct                           Direct Network mode (0.0.0.0 + session token auth)\n"
+        "  --direct                           Ephemeral single-listener Direct mode (0.0.0.0)\n"
         "  --token <TOKEN>                    Custom token for --direct mode\n"
-        "  --no-serve                         Do not run 'tailscale serve --bg'\n"
         "  --allow-local                      Allow WebRTC offers from 127.0.0.1 (testing)\n\n"
         "Troubleshooting & agent guide: https://tailremote.com/SKILL.md\n",
         TAILREMOTE_VERSION);
@@ -361,14 +358,13 @@ static int cmd_status(int argc, char **argv) {
 
     printf("Status:     Running\n");
 
-    const char *url = tr_jv_str(tr_jv_get(root, "url"), "");
-    printf("URL:        %s\n", url[0] ? url : "(unavailable)");
-
     const tr_jv_t *direct = tr_jv_get(root, "direct");
     bool direct_enabled = tr_jv_bool(tr_jv_get(direct, "enabled"), false);
     int64_t direct_port = tr_jv_i64(tr_jv_get(direct, "port"), 7444);
+    const char *direct_token = tr_jv_str(tr_jv_get(direct, "token"), "");
     if (direct_enabled) {
         printf("Direct:     enabled (port %lld)\n", (long long)direct_port);
+        if (direct_token[0]) tr_cli_print_direct_urls((uint16_t)direct_port, direct_token);
     } else {
         printf("Direct:     disabled\n");
     }
@@ -418,10 +414,6 @@ static int cmd_status(int argc, char **argv) {
     const tr_jv_t *sessions = tr_jv_get(root, "sessions");
     size_t sess_count = tr_jv_is_arr(sessions) ? tr_jv_len(sessions) : 0;
     int64_t conns = tr_jv_i64(tr_jv_get(root, "connections"), 0);
-    bool any_relayed = false;
-    char relay_regions[128];
-    relay_regions[0] = '\0';
-    size_t rlen = 0;
 
     if (sess_count > 0) {
         printf("Sessions:\n");
@@ -432,19 +424,9 @@ static int cmd_status(int argc, char **argv) {
             int64_t fps = tr_jv_i64(tr_jv_get(s, "fps"), 0);
             const char *enc = tr_jv_str(tr_jv_get(s, "encoder"), "");
             const char *cap = tr_jv_str(tr_jv_get(s, "capture"), "");
-            const char *npath = tr_jv_str(tr_jv_get(s, "networkPath"), "");
-            bool is_direct = tr_jv_bool(tr_jv_get(s, "direct"), false);
             const char *cstate = tr_jv_str(tr_jv_get(s, "connectionState"), "");
             const char *istate = tr_jv_str(tr_jv_get(s, "iceState"), "");
             const tr_jv_t *frames_v = tr_jv_get(s, "framesEncoded");
-
-            if (strncmp(npath, "relay:", 6) == 0) {
-                any_relayed = true;
-                const char *reg = npath + 6;
-                if (reg[0] && !strstr(relay_regions, reg)) {
-                    append_meta(relay_regions, sizeof(relay_regions), &rlen, reg);
-                }
-            }
 
             char meta[384];
             meta[0] = '\0';
@@ -460,8 +442,7 @@ static int cmd_status(int argc, char **argv) {
             }
             if (enc[0]) append_meta(meta, sizeof(meta), &mlen, enc);
             if (cap[0]) append_meta(meta, sizeof(meta), &mlen, cap);
-            if (npath[0]) append_meta(meta, sizeof(meta), &mlen, npath);
-            else if (is_direct) append_meta(meta, sizeof(meta), &mlen, "direct");
+            append_meta(meta, sizeof(meta), &mlen, "direct");
             if (cstate[0]) append_meta(meta, sizeof(meta), &mlen, cstate);
             if (istate[0] && strcmp(istate, "connected") != 0) {
                 snprintf(tmp, sizeof(tmp), "ice=%s", istate);
@@ -488,22 +469,7 @@ static int cmd_status(int argc, char **argv) {
     if (last_err[0]) {
         printf("LastError:  %s\n", last_err);
     }
-    const char *net_err = tr_jv_str(tr_jv_get(root, "networkError"), "");
-    if (net_err[0]) {
-        printf("NetworkError: %s\n", net_err);
-    }
-
     print_local_diagnostics();
-
-    if (any_relayed) {
-        printf("\nHints:\n");
-        if (relay_regions[0]) {
-            printf("  - Active session is relayed via DERP (%s). Run `tailscale netcheck` and check proxy bypass (Tailscale app, 100.64.0.0/10, fd7a:115c:a1e0::/48), IPv6, or router UPnP/NAT-PMP.\n",
-                   relay_regions);
-        } else {
-            printf("  - Active session is relayed via DERP. Run `tailscale netcheck` and check proxy bypass (Tailscale app, 100.64.0.0/10, fd7a:115c:a1e0::/48), IPv6, or router UPnP/NAT-PMP.\n");
-        }
-    }
 
     tr_json_free(root);
     return 0;
@@ -513,7 +479,6 @@ static int cmd_up(int argc, char **argv) {
     tr_host_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.port = 7442;
-    cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
 
     char default_web[PATH_MAX];
     resolve_default_web_dir(default_web, sizeof(default_web));
@@ -527,13 +492,6 @@ static int cmd_up(int argc, char **argv) {
                 return 1;
             }
             cfg.port = (uint16_t)p;
-        } else if (strcmp(argv[i], "--https-port") == 0 && i + 1 < argc) {
-            int p = atoi(argv[++i]);
-            if (p <= 0 || p > 65535) {
-                fprintf(stderr, "Invalid --https-port value\n");
-                return 1;
-            }
-            cfg.https_port = (uint16_t)p;
         } else if (strcmp(argv[i], "--web-dir") == 0 && i + 1 < argc) {
             cfg.web_dir = argv[++i];
         } else if (strcmp(argv[i], "--headless") == 0) {
@@ -542,8 +500,6 @@ static int cmd_up(int argc, char **argv) {
             cfg.direct_mode = true;
         } else if (strcmp(argv[i], "--token") == 0 && i + 1 < argc) {
             cfg.direct_token = argv[++i];
-        } else if (strcmp(argv[i], "--no-serve") == 0) {
-            cfg.no_serve = true;
         } else if (strcmp(argv[i], "--allow-local") == 0) {
             cfg.allow_local_offer = true;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {

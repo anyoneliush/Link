@@ -43,7 +43,6 @@ final class MainWindowController: NSObject {
     let model: HubViewModel
     private(set) var window: HubWindow?
     private var pollTimer: Timer?
-    private var peerTimer: Timer?
     private var userResized = false
     private var lastTargetHeight: CGFloat = HubTheme.initialHeight
     private var suppressNextBecomeKeyRefresh = false
@@ -54,7 +53,6 @@ final class MainWindowController: NSObject {
 
     deinit {
         pollTimer?.invalidate()
-        peerTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -100,9 +98,6 @@ final class MainWindowController: NSObject {
         window?.repositionTrafficLights()
         NSApp.activate(ignoringOtherApps: true)
         if !uiTestMode { startPolling() }
-        if shouldRefresh && !uiTestMode {
-            model.refreshPeers()
-        }
     }
 
     @objc private func windowDidResize(_ notification: Notification) {
@@ -123,8 +118,6 @@ final class MainWindowController: NSObject {
             return
         }
         model.refreshLocal()
-        model.refreshViewingPeers()
-        model.refreshPeers()
     }
 
     @objc private func windowWillStartLiveResize(_ notification: Notification) {
@@ -161,8 +154,6 @@ final class MainWindowController: NSObject {
     @objc private func windowWillClose(_ notification: Notification) {
         pollTimer?.invalidate()
         pollTimer = nil
-        peerTimer?.invalidate()
-        peerTimer = nil
         let closingWindow = notification.object as? NSWindow ?? window
         // Hide Dock icon again once closed.
         DispatchQueue.main.async {
@@ -179,10 +170,6 @@ final class MainWindowController: NSObject {
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.model.refreshLocal() }
-        }
-        peerTimer?.invalidate()
-        peerTimer = Timer.scheduledTimer(withTimeInterval: 8.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.model.refreshPeers(background: true) }
         }
     }
 }

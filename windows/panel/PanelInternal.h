@@ -45,20 +45,15 @@ constexpr wchar_t portClass[] = L"TailRemote.PortPopover";
 constexpr wchar_t vddClass[] = L"TailRemote.VddDialog";
 
 
-constexpr UINT fetched = WM_APP + 1, discovered = WM_APP + 2, serviceDone = WM_APP + 3, directDone = WM_APP + 4,
+constexpr UINT fetched = WM_APP + 1, serviceDone = WM_APP + 3, directDone = WM_APP + 4,
                updateChecked = WM_APP + 5, updateStageMsg = WM_APP + 6, updateApplied = WM_APP + 7,
                directToggleStepDone = WM_APP + 8, vddStageMsg = WM_APP + 9, vddInstallDone = WM_APP + 10,
                triggerManualUpdateCheck = WM_APP + 20,
-               triggerSilentUpdateCheck = WM_APP + 21, uiaActivateMsg = WM_APP + 22,
-               wakeDone = WM_APP + 23;
+               triggerSilentUpdateCheck = WM_APP + 21, uiaActivateMsg = WM_APP + 22;
 
 enum ID {
-    QR = 10,
-    Copy = 11,
     Login = 13,
     RemoteUnlock = 15,
-    TabTailscale = 20,
-    TabDirect = 21,
     DirToggle = 22,
     DirPortPill = 23,
     DirAddrCombo = 24,
@@ -68,17 +63,12 @@ enum ID {
     WinMinBtn = 28,
     WinCloseBtn = 29,
     FooterVersion = 30,
-    TsOpenConsole = 31,
-    TsCopyAiBtn = 32,
     DirCopyAiBtn = 33,
-    TsGetTailscale = 34,
-    StatusLabel, SectionLabel, HostLabel, HintLabel, DirectTitle, DirectSubtitle, NoInterface,
-    PeersTitle, EmptyLabel, FirstPeer
+    StatusLabel, SectionLabel, DirectTitle, DirectSubtitle, NoInterface,
+    PanelControlCount
 };
 enum PortPopID { PortEdit = 151, PortApply = 152 };
 enum VddID { VddInstall = 301, VddCancel = 302 };
-
-enum class ShareTab { Tailscale, Direct };
 
 constexpr int kRowH = 56;
 constexpr int kHeaderH = 48;
@@ -101,7 +91,7 @@ struct ThemeState {
     }
     bool drawingPanel = false;
     ComPtr<IDWriteFactory> dwFactory;
-    ComPtr<IDWriteTextFormat> fmtRegular, fmtMedium, fmtSemiBold, fmtSmall, fmtHost, fmtPeer, fmtMono,
+    ComPtr<IDWriteTextFormat> fmtRegular, fmtMedium, fmtSemiBold, fmtSmall, fmtHost, fmtMono,
         fmtTabMedium, fmtTabSemiBold;
     ComPtr<ID2D1Bitmap> cardShadowBmp, btnGlowBmp, greenGlowBmp, compactGlowBmp;
     int shadowDpi = 0;
@@ -139,7 +129,6 @@ extern Snapshot model;
 extern HWND mainWindow;
 extern HWND hotButton;
 RECT controlScreenRect(int id);
-extern ShareTab shareTab;
 
 // Shared helpers implemented in Panel.cpp
 std::wstring T(tv::i18n::Key k);

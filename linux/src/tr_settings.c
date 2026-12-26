@@ -187,7 +187,6 @@ bool tr_settings_write_atomic_0600(const char *path, const char *data, size_t le
 
 bool tr_settings_is_valid_direct_port(int port, uint16_t host_port) {
     if (port < 1024 || port > 65535) return false;
-    if (port == 7443 || port == 17581) return false;
     if (host_port != 0 && port == (int)host_port) return false;
     return true;
 }
@@ -279,16 +278,9 @@ static void parse_direct_from_doc(const tr_jv_t *root, tr_direct_settings_t *out
     }
 }
 
-static bool parse_share_tab_from_doc(const tr_jv_t *root) {
-    if (!root) return false;
-    const char *tab = tr_jv_str(tr_jv_get(root, "shareTab"), NULL);
-    return (tab && strcmp(tab, "direct") == 0);
-}
-
 static bool write_settings_state_locked(const char *path,
                                         const tr_direct_settings_t *dn,
-                                        bool write_direct,
-                                        bool share_tab_direct) {
+                                        bool write_direct) {
     tr_jb_t jb;
     tr_jb_init(&jb, 256);
     tr_jb_obj_begin(&jb);
@@ -299,7 +291,6 @@ static bool write_settings_state_locked(const char *path,
         tr_jb_kv_str(&jb, "token", dn->token);
         tr_jb_obj_end(&jb);
     }
-    tr_jb_kv_str(&jb, "shareTab", share_tab_direct ? "direct" : "tailscale");
     tr_jb_obj_end(&jb);
 
     size_t len = 0;
@@ -317,11 +308,8 @@ void tr_settings_load_direct(tr_direct_settings_t *out) {
     tr_json_free(root);
 }
 
-bool tr_settings_resolve_direct_enabled(const tr_direct_settings_t *cfg, bool tailscale_installed) {
-    if (cfg && cfg->has_enabled) {
-        return cfg->enabled;
-    }
-    return !tailscale_installed;
+bool tr_settings_resolve_direct_enabled(const tr_direct_settings_t *cfg) {
+    return (cfg && cfg->has_enabled) ? cfg->enabled : true;
 }
 
 bool tr_settings_save_direct(const tr_direct_settings_t *cfg) {
@@ -330,19 +318,9 @@ bool tr_settings_save_direct(const tr_direct_settings_t *cfg) {
     if (!tr_settings_path(path, sizeof(path))) return false;
     int lock_fd = tr_settings_lock_acquire(path);
     if (lock_fd < 0) return false;
-    tr_jv_t *root = read_settings_doc();
-    bool share_tab_direct = parse_share_tab_from_doc(root);
-    tr_json_free(root);
-    bool ok = write_settings_state_locked(path, cfg, true, share_tab_direct);
+    bool ok = write_settings_state_locked(path, cfg, true);
     tr_settings_lock_release(lock_fd);
     return ok;
-}
-
-bool tr_settings_load_share_tab_is_direct(void) {
-    tr_jv_t *root = read_settings_doc();
-    bool is_direct = parse_share_tab_from_doc(root);
-    tr_json_free(root);
-    return is_direct;
 }
 
 bool tr_settings_local_key_path(char *out, size_t cap) {
@@ -453,18 +431,4 @@ void tr_settings_remove_local_key(const char *expected_key) {
     }
     (void)unlink(path);
     tr_settings_lock_release(lock_fd);
-}
-
-bool tr_settings_save_share_tab_is_direct(bool is_direct) {
-    char path[PATH_MAX];
-    if (!tr_settings_path(path, sizeof(path))) return false;
-    int lock_fd = tr_settings_lock_acquire(path);
-    if (lock_fd < 0) return false;
-    tr_jv_t *root = read_settings_doc();
-    tr_direct_settings_t dn;
-    parse_direct_from_doc(root, &dn);
-    tr_json_free(root);
-    bool ok = write_settings_state_locked(path, &dn, dn.has_enabled, is_direct);
-    tr_settings_lock_release(lock_fd);
-    return ok;
 }

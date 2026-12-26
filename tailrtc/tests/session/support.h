@@ -236,7 +236,6 @@ static inline void establish_peer_ice_dtls(tailrtc_t *rtc,
 
 void run_m3_audio_renegotiation_and_dc_scenario(void);
 void run_ipv6_loopback_session_scenario(void);
-void run_tailscale_only_rejection_scenario(void);
 void run_h265_main10_negotiation_scenario(void);
 void run_ipv4_only_socket_candidate_filter_scenario(void);
 #endif

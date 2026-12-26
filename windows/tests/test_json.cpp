@@ -21,98 +21,6 @@ static int g_checks = 0;
         }                                                                                \
     } while (0)
 
-static void testTailscaleStatusRoundTrip() {
-    const std::string raw = R"({
-  "Version": "1.78.1",
-  "TUN": true,
-  "BackendState": "Running",
-  "CertDomains": ["workstation.tail1234.ts.net"],
-  "Self": {
-    "ID": "n12345",
-    "HostName": "DEV-WIN11",
-    "DNSName": "workstation.tail1234.ts.net.",
-    "OS": "windows",
-    "TailscaleIPs": ["100.64.0.10", "fd7a:115c:a1e0::10"],
-    "Online": true,
-    "ExitNodeOption": false,
-    "Relay": "hkg",
-    "Capabilities": ["https://tailscale.com/cap/file-sharing"]
-  },
-  "Peer": {
-    "nodekey:aaaa": {
-      "HostName": "macbook-pro",
-      "DNSName": "macbook-pro.tail1234.ts.net.",
-      "OS": "macOS",
-      "TailscaleIPs": ["100.64.0.11"],
-      "Online": true,
-      "RxBytes": 123456789012,
-      "TxBytes": 9876543210,
-      "Active": true,
-      "Expired": null
-    },
-    "nodekey:bbbb": {
-      "HostName": "iphone",
-      "DNSName": "iphone.tail1234.ts.net.",
-      "OS": "iOS",
-      "TailscaleIPs": ["100.64.0.12"],
-      "Online": false,
-      "RxBytes": 0,
-      "TxBytes": 0
-    }
-  }
-})";
-
-    auto doc = JsonDoc::parse(raw);
-    CHECK(static_cast<bool>(doc));
-    CHECK(doc.isObject());
-    CHECK(!doc.isArray());
-
-    auto root = doc.root();
-    CHECK(root.str("Version") == "1.78.1");
-    CHECK(root.boolean("TUN") == true);
-    CHECK(root["Self"].str("HostName") == "DEV-WIN11");
-    CHECK(root["Self"]["TailscaleIPs"].isArray());
-    CHECK(root["Self"]["TailscaleIPs"].size() == 2);
-
-    std::vector<std::string> ips;
-    root["Self"]["TailscaleIPs"].forEachArray([&](JsonVal v) {
-        CHECK(v.isString());
-        ips.push_back(v.str());
-    });
-    CHECK(ips.size() == 2);
-    CHECK(ips[0] == "100.64.0.10");
-    CHECK(ips[1] == "fd7a:115c:a1e0::10");
-
-    CHECK(root["Peer"].isObject());
-    CHECK(root["Peer"].size() == 2);
-    int peerCount = 0;
-    root["Peer"].forEachObject([&](std::string_view k, JsonVal node) {
-        ++peerCount;
-        if (k == "nodekey:aaaa") {
-            CHECK(node.str("HostName") == "macbook-pro");
-            CHECK(node.i64("RxBytes") == 123456789012LL);
-            CHECK(node.contains("Expired"));
-            CHECK(node["Expired"].isNull());
-            CHECK(!node.contains("NonExistent"));
-            CHECK(node["NonExistent"].isNull());
-        } else {
-            CHECK(k == "nodekey:bbbb");
-            CHECK(node.boolean("Online") == false);
-        }
-    });
-    CHECK(peerCount == 2);
-
-    // Round-trip compact and pretty
-    auto compact = doc.dump(false);
-    auto pretty = doc.dump(true);
-    auto reparsed1 = JsonDoc::parse(compact);
-    auto reparsed2 = JsonDoc::parse(pretty);
-    CHECK(static_cast<bool>(reparsed1));
-    CHECK(static_cast<bool>(reparsed2));
-    CHECK(reparsed1.dump(false) == compact);
-    CHECK(reparsed2.dump(true) == pretty);
-}
-
 static void testLatestJsonUnicodeAndEscapes() {
     // Realistic latest.json with CJK, emoji, quotes, backslashes, surrogate pairs
     const std::string utf8Json =
@@ -334,12 +242,12 @@ static void testDuplicateKeys() {
 }
 
 static void testMutCopyRawAndMutations() {
-    auto statusDoc = JsonDoc::parse(R"({"name":"PC","networkError":"old","displays":[{"id":1}]})");
+    auto statusDoc = JsonDoc::parse(R"({"name":"PC","legacyField":"old","displays":[{"id":1}]})");
     CHECK(static_cast<bool>(statusDoc));
 
-    auto enriched = MutJsonDoc::parseObjectOrEmpty(R"({"name":"PC","networkError":"old","displays":[{"id":1}]})");
+    auto enriched = MutJsonDoc::parseObjectOrEmpty(R"({"name":"PC","legacyField":"old","displays":[{"id":1}]})");
     auto root = enriched.root();
-    root.erase("networkError");
+    root.erase("legacyField");
     root.set("running", true).set("ready", true);
     root.set("name", "PC-Renamed"); // overwrite in place
     auto arr = root.addArr("actionRequired");
@@ -357,7 +265,7 @@ static void testMutCopyRawAndMutations() {
     auto reparsed = JsonDoc::parse(out);
     CHECK(static_cast<bool>(reparsed));
     CHECK(reparsed["name"].str() == "PC-Renamed");
-    CHECK(!reparsed.root().contains("networkError"));
+    CHECK(!reparsed.root().contains("legacyField"));
     CHECK(reparsed["running"].boolean() == true);
     CHECK(reparsed["first"]["stillValid"].boolean() == true);
     CHECK(reparsed["actionRequired"].size() == 2);
@@ -409,7 +317,6 @@ static void testInvalidUtf8Rejection() {
 }
 
 int main() {
-    testTailscaleStatusRoundTrip();
     testLatestJsonUnicodeAndEscapes();
     testPrettyPrinting();
     testNumbers();

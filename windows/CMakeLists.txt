@@ -132,11 +132,9 @@ add_library(host STATIC
   host/HostRoutes.cpp
   host/HostSessionRoutes.cpp
   host/TailHTTP.cpp
-  host/Tailnet.cpp
   host/SettingsStore.cpp
   host/HttpClient.cpp
   host/Preferences.cpp
-  host/Peer.cpp
   host/Service.cpp
   host/cli/Cli.cpp
   host/cli/CliStatus.cpp
@@ -163,7 +161,6 @@ add_executable(TailRemote WIN32
   panel/PanelMessages.cpp
   panel/PanelLayout.cpp
   panel/PanelDraw.cpp
-  panel/PanelPeer.cpp
   panel/PanelActions.cpp
   panel/PanelRender.cpp
   panel/PanelDialogs.cpp
@@ -281,10 +278,6 @@ if(TAILREMOTE_BUILD_TESTS)
   target_link_libraries(test_wheel PRIVATE $<$<NOT:$<CONFIG:Debug>>:ucrt.lib> user32)
   add_test(NAME test_wheel COMMAND test_wheel)
 
-  add_executable(test_tailnet_serve tests/test_tailnet_serve.cpp host/json/Json.cpp)
-  target_include_directories(test_tailnet_serve PRIVATE host host/json)
-  add_test(NAME test_tailnet_serve COMMAND test_tailnet_serve)
-
   add_executable(test_session_bitrate tests/test_session_bitrate.cpp)
   target_link_libraries(test_session_bitrate PRIVATE host)
   add_test(NAME test_session_bitrate COMMAND test_session_bitrate)
@@ -297,24 +290,12 @@ if(TAILREMOTE_BUILD_TESTS)
   target_link_libraries(test_privileged_boundaries PRIVATE host)
   add_test(NAME test_privileged_boundaries COMMAND test_privileged_boundaries)
 
-  add_executable(test_peers_auth tests/test_peers_auth.cpp)
-  target_link_libraries(test_peers_auth PRIVATE host)
-  add_test(NAME test_peers_auth COMMAND test_peers_auth)
-
-  add_executable(test_peer_discovery tests/test_peer_discovery.cpp host/Peer.cpp)
-  target_compile_definitions(test_peer_discovery PRIVATE readTailnet=fixtureReadTailnet)
-  target_link_libraries(test_peer_discovery PRIVATE host)
-  add_test(NAME test_peer_discovery COMMAND ${Python3_EXECUTABLE}
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_peer_discovery.py" $<TARGET_FILE:test_peer_discovery>)
-  set_tests_properties(test_peer_discovery test_peers_auth PROPERTIES RESOURCE_LOCK peer_https)
-
-
   add_executable(test_wgc_seh tests/test_wgc_seh.cpp)
   target_link_libraries(test_wgc_seh PRIVATE media)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
+    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_wheel test_session_bitrate test_transfer_download test_privileged_boundaries test_wgc_seh)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

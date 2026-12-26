@@ -29,15 +29,12 @@ extension AppLanguage {
         "devices.errorTitle": "Could not load devices",
         "update.checkFailedTitle": "Update check failed",
         "alert.openFailed": "Could not open {name}",
-        "alert.checkTailscale": "Check that both devices are connected to Tailscale.",
         "alert.launchAtLoginFailed": "Could not update Launch at Login",
         "alert.remoteUnlockFailed": "Could not update Remote Unlock",
         "alert.launchAtLoginSummary": "macOS could not update the login item for TailRemote.",
         "alert.remoteUnlockSummary": "macOS could not update the Remote Unlock background service.",
         "alert.loginItemRequiresApproval": "Enable TailRemote under Allow in the Background (or Background App Activity) in System Settings → General → Login Items & Extensions, then try again.",
         "ai.directFailed": "Direct network couldn’t start on this port.",
-        "ai.tailscaleFailed": "Tailscale connection hit an unexpected issue.",
-        "tailscale.tunRequired": "Tailscale requires TUN mode (userspace unsupported).",
         "ai.updateFailed": "Couldn’t complete the update.",
     ]
 
@@ -49,7 +46,6 @@ extension AppLanguage {
     menu.controlling
     menu.unavailable
     menu.open
-    menu.connectTailscale
     menu.checkUpdates
     menu.updateAvailable
     menu.quit
@@ -67,13 +63,8 @@ extension AppLanguage {
     perm.granted
     share.title
     share.scanOrCopy
-    share.connecting
     share.copied
     share.copyLink
-    tailscale.httpsRequired
-    tailscale.openConsole
-    tailscale.getTailscale
-    tailscale.notInstalled
     direct.title
     direct.active
     direct.inactive
@@ -126,7 +117,6 @@ extension AppLanguage {
         {name} · Controlling this Mac
         {name} · Unavailable
         Show Window
-        Connect to Tailscale
         Check for Updates…
         Update Available (v{version})…
         Quit TailRemote
@@ -144,13 +134,8 @@ extension AppLanguage {
         Granted
         Share This Mac
         Scan with your phone, or copy the link
-        Connecting to Tailscale…
         Copied
         Copy Link
-        Enable HTTPS Certificates in Tailscale Admin
-        Open Console
-        Get Tailscale
-        Tailscale isn’t installed.
         Direct Network
         All interfaces active · choose an address to share
         Also allow Wi-Fi, EasyTier, NetBird, or WireGuard
@@ -201,7 +186,6 @@ extension AppLanguage {
         {name} · 正在控制此 Mac
         {name} · 不可用
         显示窗口
-        连接 Tailscale
         检查更新…
         发现新版本 (v{version})…
         退出 TailRemote
@@ -219,13 +203,8 @@ extension AppLanguage {
         已授权
         共享此 Mac
         用手机扫码，或复制链接
-        正在连接 Tailscale…
         已复制
         复制链接
-        请在 Tailscale 控制台开启 HTTPS 证书
-        打开控制台
-        获取 Tailscale
-        尚未安装 Tailscale。
         直连网络
         所有网络已就绪 · 选择要共享的地址
         同时支持 Wi-Fi、EasyTier、NetBird 或 WireGuard
@@ -276,7 +255,6 @@ extension AppLanguage {
         {name} · 正在控制此 Mac
         {name} · 無法使用
         顯示視窗
-        連線至 Tailscale
         檢查更新…
         有新版本可用 (v{version})…
         結束 TailRemote
@@ -294,13 +272,8 @@ extension AppLanguage {
         已授權
         分享此 Mac
         用手機掃描 QR 碼，或複製連結
-        正在連線至 Tailscale…
         已複製
         複製連結
-        請在 Tailscale 管理主控台開啟 HTTPS 憑證
-        開啟主控台
-        取得 Tailscale
-        尚未安裝 Tailscale。
         直連網路
         所有介面已啟用 · 選擇要分享的位址
         同時支援 Wi-Fi、EasyTier、NetBird 或 WireGuard
@@ -351,7 +324,6 @@ extension AppLanguage {
         {name} · この Mac を操作中
         {name} · 利用不可
         ウィンドウを表示
-        Tailscale に接続
         アップデートを確認…
         アップデートあり (v{version})…
         TailRemote を終了
@@ -369,13 +341,8 @@ extension AppLanguage {
         許可済み
         この Mac を共有
         スマホでスキャンするか、リンクをコピー
-        Tailscale に接続中…
         コピー済み
         リンクをコピー
-        Tailscale 管理画面で HTTPS 証明書を有効にしてください
-        管理画面を開く
-        Tailscale を入手
-        Tailscale がインストールされていません。
         ダイレクト接続
         全インターフェース有効 · 共有するアドレスを選択
         Wi-Fi、EasyTier、NetBird、WireGuard にも対応
@@ -426,7 +393,6 @@ extension AppLanguage {
         {name} · 이 Mac 제어 중
         {name} · 사용 불가
         창 표시
-        Tailscale 연결
         업데이트 확인…
         업데이트 가능 (v{version})…
         TailRemote 종료
@@ -444,13 +410,8 @@ extension AppLanguage {
         허용됨
         이 Mac 공유
         휴대폰으로 스캔하거나 링크 복사
-        Tailscale에 연결 중…
         복사됨
         링크 복사
-        Tailscale 관리 콘솔에서 HTTPS 인증서를 활성화하세요
-        콘솔 열기
-        Tailscale 받기
-        Tailscale이 설치되어 있지 않습니다.
         직접 연결
         모든 네트워크 활성 · 공유할 주소 선택
         Wi-Fi, EasyTier, NetBird, WireGuard 연결도 허용
@@ -501,7 +462,6 @@ extension AppLanguage {
         {name} · Steuert diesen Mac
         {name} · Nicht verfügbar
         Fenster anzeigen
-        Mit Tailscale verbinden
         Nach Updates suchen…
         Update verfügbar (v{version})…
         TailRemote beenden
@@ -519,13 +479,8 @@ extension AppLanguage {
         Erlaubt
         Diesen Mac teilen
         Mit dem Handy scannen oder Link kopieren
-        Verbindung zu Tailscale…
         Kopiert
         Link kopieren
-        HTTPS-Zertifikate in der Tailscale-Konsole aktivieren
-        Konsole öffnen
-        Tailscale herunterladen
-        Tailscale ist nicht installiert.
         Direktnetzwerk
         Alle Schnittstellen aktiv · Adresse zum Teilen wählen
         Auch WLAN, EasyTier, NetBird oder WireGuard zulassen
@@ -576,7 +531,6 @@ extension AppLanguage {
         {name} · Contrôle ce Mac
         {name} · Indisponible
         Afficher la fenêtre
-        Se connecter à Tailscale
         Rechercher des mises à jour…
         Mise à jour disponible (v{version})…
         Quitter TailRemote
@@ -594,13 +548,8 @@ extension AppLanguage {
         Autorisé
         Partager ce Mac
         Scannez avec votre téléphone ou copiez le lien
-        Connexion à Tailscale…
         Copié
         Copier le lien
-        Activez les certificats HTTPS dans la console Tailscale
-        Ouvrir la console
-        Télécharger Tailscale
-        Tailscale n’est pas installé.
         Réseau direct
         Toutes les interfaces actives · choisissez une adresse
         Autoriser aussi Wi-Fi, EasyTier, NetBird ou WireGuard
@@ -651,7 +600,6 @@ extension AppLanguage {
         {name} · Controlando este Mac
         {name} · No disponible
         Mostrar ventana
-        Conectar a Tailscale
         Buscar actualizaciones…
         Actualización disponible (v{version})…
         Salir de TailRemote
@@ -669,13 +617,8 @@ extension AppLanguage {
         Permitido
         Compartir este Mac
         Escanea con tu teléfono o copia el enlace
-        Conectando a Tailscale…
         Copiado
         Copiar enlace
-        Activa los certificados HTTPS en la consola de Tailscale
-        Abrir consola
-        Descargar Tailscale
-        Tailscale no está instalado.
         Red directa
         Todas las interfaces activas · elige una dirección
         Permitir también Wi-Fi, EasyTier, NetBird o WireGuard
@@ -726,7 +669,6 @@ extension AppLanguage {
         {name} · Controlando este Mac
         {name} · Indisponível
         Mostrar janela
-        Conectar ao Tailscale
         Verificar atualizações…
         Atualização disponível (v{version})…
         Encerrar TailRemote
@@ -744,13 +686,8 @@ extension AppLanguage {
         Permitido
         Compartilhar este Mac
         Escaneie com seu celular ou copie o link
-        Conectando ao Tailscale…
         Copiado
         Copiar link
-        Ative os certificados HTTPS no console do Tailscale
-        Abrir console
-        Baixar Tailscale
-        O Tailscale não está instalado.
         Rede direta
         Todas as interfaces ativas · escolha um endereço
         Permitir também Wi-Fi, EasyTier, NetBird ou WireGuard

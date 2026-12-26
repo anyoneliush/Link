@@ -72,7 +72,6 @@ Session::Session(Rtc& rtc, Display display, int fps, int maxBitrate, bool showCu
     cfg.min_bitrate_bps = 300000u;
     cfg.max_bitrate_bps = static_cast<uint32_t>(std::max(300000, maxBitrate_));
     cfg.mtu = 1200u;
-    cfg.tailscale_only = 1;
 
     transport_ = tailrtc_create(&cfg);
     if (!transport_) {
@@ -265,7 +264,7 @@ void Session::syncAudioLocked(bool wantAudio) {
 
 bool Session::answer(const std::string& offer, const std::vector<std::string>& hostIps, bool audio,
                      std::string& sdpOut, std::string& errOut,
-                     const std::string& codec, const std::string& preferredCodec, bool direct,
+                     const std::string& codec, const std::string& preferredCodec,
                      int hevcLevel, int maxWidth, int maxHeight, bool hdr) {
     std::lock_guard lock(negotiation_);
     if (!transport_) {
@@ -274,17 +273,14 @@ bool Session::answer(const std::string& offer, const std::vector<std::string>& h
     }
     const char* ipPtrs[16];
     size_t ipCount = 0;
-    bool allLoopback = true;
     for (const auto& ip : hostIps) {
         if (ip.empty()) continue;
         if (ipCount < std::size(ipPtrs)) {
             ipPtrs[ipCount++] = ip.c_str();
-            if (ip != "127.0.0.1" && ip != "::1") allLoopback = false;
         }
     }
     if (ipCount == 0) {
-        errOut = direct ? "No local network interface IP available"
-                        : "No Tailscale IP address available";
+        errOut = "No local network interface IP available";
         return false;
     }
 
@@ -326,8 +322,6 @@ bool Session::answer(const std::string& offer, const std::vector<std::string>& h
 
         tailrtc_set_preferred_codec(transport_, wantH265 ? "H265" : "H264");
         tailrtc_set_prefer_h265_main10(transport_, wantMain10 ? 1 : 0);
-        const bool tailscaleOnly = !direct && !allLoopback;
-        tailrtc_set_tailscale_only(transport_, tailscaleOnly ? 1 : 0);
         tailrtc_set_bitrate_limits(transport_, 300000u, static_cast<uint32_t>(std::max(300000, maxBitrate_)));
 
         int rc = tailrtc_handle_offer(transport_, offer.c_str(), ipPtrs, ipCount,

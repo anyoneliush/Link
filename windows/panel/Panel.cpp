@@ -5,15 +5,9 @@ namespace panel_ui {
 Snapshot model{};
 HWND mainWindow = nullptr;
 HWND hotButton = nullptr;
-ShareTab shareTab = ShareTab::Tailscale;
-std::vector<Control> controls(FirstPeer);
+std::vector<Control> controls(PanelControlCount);
 int hovered = 0, pressedControl = 0, focused = 0;
-int pressedPeerRelay = -1;
-int pressedPeerName = -1;
-static int hoveredPeerName = -1;
-std::wstring copiedPeerDns;
 bool keyboardFocus = false;
-float tabAnim = 0;
 HWND tooltipHwnd = nullptr;
 bool startupShowVddGuide = false, startupManualCheck = false, startupSilentCheck = false;
 std::string appliedLanguage;
@@ -26,90 +20,26 @@ float currentCardH = 124.0f, targetCardH = 124.0f;
 float toggleAnim = 0.0f;
 bool userResized = false;
 LARGE_INTEGER animLastQpc{}, animQpcFreq{};
-bool tsCopied = false, directCopied = false, tsAiCopied = false, dirAiCopied = false;
+bool directCopied = false, dirAiCopied = false;
 bool hasFetched = false;
 std::optional<bool> pending;
-bool discovering = false, stalePeers = false;
-std::vector<Peer> peers;
-tv::FlatMap<std::wstring, ULONGLONG> connectingPeers;
-tv::FlatMap<std::wstring, bool> wakingPeers;
-tv::FlatMap<std::wstring, PeerWakeFeedback> peerWakeFeedback;
-
-bool isPeerConnecting(const std::wstring &dns) {
-    auto it = connectingPeers.find(dns);
-    return it != connectingPeers.end() && GetTickCount64() < it->second;
-}
 int scrollY = 0;
 bool busy = false, settingsBusy = false, serviceBusy = false;
 int width = 520, height = 434;
-std::optional<QrCode> qr;
 
 static std::vector<int> focusOrder() {
-    std::vector<int> order{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole, TsGetTailscale,
-                           TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
-    for (int id = FirstPeer; id < int(controls.size()); ++id) order.push_back(id);
+    std::vector<int> order{WinMinBtn, WinCloseBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
     order.insert(order.end(), {FooterVersion, RemoteUnlock, Login});
     return order;
 }
 
-static int hitPeerRelay(POINT pt) {
-    for (size_t i = 0; i < peers.size(); ++i) {
-        RECT rc = peerRelayLinkRect(i);
-        if (!IsRectEmpty(&rc) && PtInRect(&rc, pt))
-            return int(i);
-    }
-    return -1;
-}
-
-static int hitPeerName(POINT pt) {
-    for (size_t i = 0; i < peers.size(); ++i) {
-        RECT rc = peerNameRect(i);
-        if (!IsRectEmpty(&rc) && PtInRect(&rc, pt))
-            return int(i);
-    }
-    return -1;
-}
-
-static void syncPeerNameTooltip(int idx) {
-    if (!tooltipHwnd)
-        return;
-    if (idx == hoveredPeerName && idx < 0)
-        return;
-    hoveredPeerName = idx;
-    TOOLINFOW tool{sizeof tool};
-    tool.hwnd = window;
-    tool.uId = kPeerNameTooltipId;
-    if (idx >= 0 && size_t(idx) < peers.size() && !peers[idx].url.empty()) {
-        tool.rect = peerNameRect(size_t(idx));
-        SendMessageW(tooltipHwnd, TTM_NEWTOOLRECTW, 0, LPARAM(&tool));
-        updateTooltipText(int(kPeerNameTooltipId), peers[idx].url);
-    } else {
-        SendMessageW(tooltipHwnd, TTM_NEWTOOLRECTW, 0, LPARAM(&tool));
-        updateTooltipText(int(kPeerNameTooltipId), L"");
-    }
-}
-
-void openTroubleshootingDocs() {
-    const wchar_t *path = L"/docs#troubleshooting";
-    if (model.language == "zh-Hans") path = L"/zh/docs#troubleshooting";
-    else if (model.language == "zh-Hant") path = L"/zh-tw/docs#troubleshooting";
-    else if (model.language == "ja") path = L"/ja/docs#troubleshooting";
-    else if (model.language == "ko") path = L"/ko/docs#troubleshooting";
-    else if (model.language == "de") path = L"/de/docs#troubleshooting";
-    else if (model.language == "fr") path = L"/fr/docs#troubleshooting";
-    else if (model.language == "es") path = L"/es/docs#troubleshooting";
-    else if (model.language == "pt") path = L"/pt/docs#troubleshooting";
-    std::wstring url = std::wstring(L"https://tailremote.com") + path;
-    openUrl(url);
-}
-
 static int hitControl(POINT pt) {
-    for (int id = QR; id < int(controls.size()); ++id) {
-        if (id == QR || id == DirQrBtn || (id >= StatusLabel && id < FirstPeer)) continue;
+    for (int id : {WinMinBtn, WinCloseBtn, DirToggle, DirPortPill, DirAddrCombo, DirCopyBtn, DirResetBtn,
+                   DirCopyAiBtn, FooterVersion, RemoteUnlock, Login}) {
         const auto &c = controls[id];
         if (!c.visible || !PtInRect(&c.rect, pt)) continue;
         if (c.scrollable && (pt.y < px(kHeaderH) || pt.y >= px(height - kFooterH))) continue;
-        if (c.scrollable && id < FirstPeer && pt.y >= pxf(82 + currentCardH) - scrollY) continue;
+        if (c.scrollable && pt.y >= pxf(82 + currentCardH) - scrollY) continue;
         return id;
     }
     return 0;
@@ -121,17 +51,15 @@ static LRESULT onCreate(HWND w) {
     dpi = GetDpiForWindow(w);
     ensureD2D();
     colors();
-    shareTab = loadShareTab();
-    currentCardH = (shareTab == ShareTab::Tailscale) ? 120.0f : 72.0f;
+    currentCardH = 72.0f;
     targetCardH = currentCardH;
     toggleAnim = model.directEnabled ? 1.0f : 0.0f;
 
-    tabAnim = shareTab == ShareTab::Direct ? 1.f : 0.f;
     MARGINS margins{0, 0, 1, 0};
     DwmExtendFrameIntoClientArea(w, &margins);
     tooltipHwnd = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP,
                                   0, 0, 0, 0, w, nullptr, GetModuleHandleW(nullptr), nullptr);
-    for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirResetBtn), int(FooterVersion), int(kPeerNameTooltipId)}) {
+    for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirResetBtn), int(FooterVersion)}) {
         TOOLINFOW tool{sizeof tool};
         tool.uFlags = TTF_SUBCLASS;
         tool.hwnd = w;
@@ -144,40 +72,18 @@ static LRESULT onCreate(HWND w) {
     model.remoteUnlock = serviceInstalled();
     render(true);
     SetTimer(w, 1, 2000, nullptr);
-    SetTimer(w, 3, 8000, nullptr);
     SetTimer(w, 5, (startupManualCheck || startupSilentCheck || startupShowVddGuide) ? 600 : 5000, nullptr);
     SetTimer(w, 6, 24u * 60u * 60u * 1000u, nullptr);
     refresh();
-    beginDiscovery();
     return 0;
 }
 
 static LRESULT onLeftButtonDown(HWND w, LPARAM b) {
     POINT pt{GET_X_LPARAM(b), GET_Y_LPARAM(b)};
-    if (int relayIdx = hitPeerRelay(pt); relayIdx >= 0) {
-        SetFocus(w);
-        pressedPeerRelay = relayIdx;
-        pressedPeerName = -1;
-        pressedControl = 0;
-        keyboardFocus = false;
-        SetCapture(w);
-        return 0;
-    }
-    if (int nameIdx = hitPeerName(pt); nameIdx >= 0) {
-        SetFocus(w);
-        pressedPeerName = nameIdx;
-        pressedPeerRelay = -1;
-        pressedControl = 0;
-        keyboardFocus = false;
-        SetCapture(w);
-        return 0;
-    }
     int id = hitControl(pt);
     if (id && controls[id].enabled) {
         SetFocus(w);
         focused = hovered = pressedControl = id;
-        pressedPeerRelay = -1;
-        pressedPeerName = -1;
         keyboardFocus = false;
         SetCapture(w);
         InvalidateRect(w, nullptr, FALSE);
@@ -187,28 +93,11 @@ static LRESULT onLeftButtonDown(HWND w, LPARAM b) {
 
 static LRESULT onLeftButtonUp(HWND w, LPARAM b) {
     POINT pt{GET_X_LPARAM(b), GET_Y_LPARAM(b)};
-    int relayIdx = pressedPeerRelay;
-    pressedPeerRelay = -1;
-    int nameIdx = pressedPeerName;
-    pressedPeerName = -1;
     int id = pressedControl;
     pressedControl = 0;
     if (GetCapture() == w) ReleaseCapture();
     hovered = hitControl(pt);
     InvalidateRect(w, nullptr, FALSE);
-    if (relayIdx >= 0) {
-        if (relayIdx == hitPeerRelay(pt)) openTroubleshootingDocs();
-        return 0;
-    }
-    if (nameIdx >= 0) {
-        if (nameIdx == hitPeerName(pt) && size_t(nameIdx) < peers.size() && !peers[nameIdx].url.empty()) {
-            copyTextToClipboard(peers[nameIdx].url);
-            copiedPeerDns = peers[nameIdx].dns;
-            SetTimer(w, 11, 1500, nullptr);
-            invalidateControl(FirstPeer + nameIdx);
-        }
-        return 0;
-    }
     if (id == hovered) activate(id);
     return 0;
 }
@@ -254,7 +143,6 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             hovered = id;
             InvalidateRect(w, nullptr, FALSE);
         }
-        syncPeerNameTooltip(hitPeerName(pt));
         TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, w};
         TrackMouseEvent(&track);
         return 0;
@@ -262,8 +150,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case WM_SETCURSOR: {
         if (LOWORD(b) == HTCLIENT) {
             POINT pt{};
-            if (GetCursorPos(&pt) && ScreenToClient(w, &pt) &&
-                (hitPeerRelay(pt) >= 0 || hitPeerName(pt) >= 0 || hitControl(pt) == TsGetTailscale)) {
+            if (GetCursorPos(&pt) && ScreenToClient(w, &pt) && hitControl(pt)) {
                 SetCursor(LoadCursorW(nullptr, IDC_HAND));
                 return TRUE;
             }
@@ -272,7 +159,6 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     }
     case WM_MOUSELEAVE:
         hovered = 0;
-        syncPeerNameTooltip(-1);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     case WM_LBUTTONDOWN:
@@ -281,8 +167,6 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         return onLeftButtonUp(w, b);
     case WM_CAPTURECHANGED:
         pressedControl = 0;
-        pressedPeerRelay = -1;
-        pressedPeerName = -1;
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     case WM_SETFOCUS:
@@ -418,7 +302,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         return handlePanelTimer(w, a);
     case WM_DESTROY:
         RemovePropW(w, L"TailRemote.ApiPort");
-        for (UINT_PTR tid : {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 11u, 12u, 13u, 14u})
+        for (UINT_PTR tid : {1u, 4u, 5u, 6u, 7u, 8u, 13u})
             KillTimer(w, tid);
         if (portWindow && IsWindow(portWindow))
             DestroyWindow(portWindow);
@@ -543,7 +427,6 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
         }
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_F5) {
             refresh();
-            beginDiscovery();
             continue;
         }
         if (!(portWindow && IsDialogMessageW(portWindow, &msg)) &&

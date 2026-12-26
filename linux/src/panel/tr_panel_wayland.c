@@ -141,19 +141,6 @@ static const struct wl_callback_listener g_frame_listener = {
     .done = on_frame_done,
 };
 
-static int64_t next_offline_peer_age_epoch(const tr_panel_state_t *st, int64_t now_sec) {
-    int64_t earliest = 0;
-    for (size_t i = 0; i < st->peer_count; ++i) {
-        const tr_panel_peer_t *peer = &st->peers[i];
-        if (peer->online || peer->last_seen_epoch <= 0) continue;
-        int64_t elapsed = now_sec > peer->last_seen_epoch ? (now_sec - peer->last_seen_epoch) : 0;
-        int64_t step = elapsed < 3600 ? 60 : (elapsed < 86400 ? 3600 : 86400);
-        int64_t boundary = peer->last_seen_epoch + ((elapsed / step) + 1) * step;
-        if (earliest == 0 || boundary < earliest) earliest = boundary;
-    }
-    return earliest;
-}
-
 static void draw_and_commit(tr_wl_panel_t *p) {
     if (!p->configured || !p->surface || !p->shm || p->suspended) return;
     if (p->cfg.fuzz_steps == 0 && p->frame_cb) return;
@@ -186,7 +173,6 @@ static void draw_and_commit(tr_wl_panel_t *p) {
     tr_panel_render(&p->gfx, cr, sx, sy, &p->layout, &p->pal, &p->state,
                     p->scroll_y, p->hovered, p->pressed, p->focused,
                     tr_panel_monotonic_ms(), now_epoch);
-    p->next_peer_age_sec = next_offline_peer_age_epoch(&p->state, now_epoch);
     p->gfx.surface_flush(surf);
     p->gfx.destroy(cr);
     p->gfx.surface_destroy(surf);
@@ -480,26 +466,10 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
     tr_panel_load_theme(p.cfg.theme_path, &p.theme);
     tr_panel_build_palette(&p.theme, &p.pal);
     p.state.has_ai_cli = tr_omarchy_detect_ai_cli(p.state.ai_cli_name, sizeof(p.state.ai_cli_name));
-    if (p.cfg.fuzz_steps == 0 && tr_settings_load_share_tab_is_direct()) {
-        p.state.share_tab = TR_TAB_DIRECT;
-    }
     p.wake_evfd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (pthread_mutex_init(&p.wake_mu, NULL) == 0) {
-        p.wake_mu_init = true;
-    }
     if (pthread_mutex_init(&p.update_mu, NULL) == 0) p.update_mu_init = true;
     if (pthread_mutex_init(&p.autostart_mu, NULL) == 0) p.autostart_mu_init = true;
     if (pthread_mutex_init(&p.refresh_mu, NULL) == 0) p.refresh_mu_init = true;
-    const char *no_probe_env = getenv("TAILREMOTE_PANEL_NO_PEER_PROBE");
-    bool enable_peer_probe = (p.cfg.fuzz_steps == 0) && (!no_probe_env || no_probe_env[0] == '\0');
-    if (enable_peer_probe) {
-        if (pthread_mutex_init(&p.probe_mu, NULL) == 0) {
-            p.probe_mu_init = true;
-        }
-        atomic_init(&p.probe_stop, false);
-        p.state.peers_scanning = true;
-        p.next_probe_ms = tr_panel_monotonic_ms();
-    }
     if (p.cfg.fuzz_steps > 0) {
         tr_panel_refresh_live_state(&p.state, p.cfg.host_port, true);
     } else {
@@ -557,11 +527,8 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
 
         int64_t now = tr_panel_monotonic_ms();
 
-        /* Expire copied / toast / peer transient feedback cleanly */
+        /* Expire copied / toast transient feedback cleanly */
         bool any_active_timer = false;
-        if (p.next_peer_age_sec > 0 && (int64_t)time(NULL) >= p.next_peer_age_sec) {
-            p.dirty = true;
-        }
         if (p.state.copied_until_ms > 0) {
             if (now >= p.state.copied_until_ms) {
                 p.state.copied_until_ms = 0;
@@ -587,61 +554,11 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
                 any_active_timer = true;
             }
         }
-        for (size_t i = 0; i < p.state.peer_count; ++i) {
-            tr_panel_peer_t *peer = &p.state.peers[i];
-            if (peer->connecting_until_ms > 0) {
-                if (now >= peer->connecting_until_ms) {
-                    peer->connecting_until_ms = 0;
-                    p.dirty = true;
-                } else {
-                    any_active_timer = true;
-                }
-            }
-            if (peer->waking_until_ms > 0) {
-                if (now >= peer->waking_until_ms) {
-                    peer->waking_until_ms = 0;
-                    snprintf(peer->wake_feedback, sizeof(peer->wake_feedback), "%s",
-                             peer->pending_wake_feedback[0] ? peer->pending_wake_feedback : "Wake signal sent");
-                    peer->wake_feedback_is_err = peer->pending_wake_is_err;
-                    peer->wake_feedback_until_ms = now + 4000;
-                    p.dirty = true;
-                    any_active_timer = true;
-                } else {
-                    any_active_timer = true;
-                }
-            }
-            if (peer->copied_until_ms > 0) {
-                if (now >= peer->copied_until_ms) {
-                    peer->copied_until_ms = 0;
-                    p.dirty = true;
-                } else {
-                    any_active_timer = true;
-                }
-            }
-            if (peer->wake_feedback_until_ms > 0) {
-                if (now >= peer->wake_feedback_until_ms) {
-                    peer->wake_feedback_until_ms = 0;
-                    peer->wake_feedback[0] = '\0';
-                    p.dirty = true;
-                } else {
-                    any_active_timer = true;
-                }
-            }
-        }
-
-        /* Harvest async clipboard copy & Wake-on-LAN results (non-blocking) */
+        /* Harvest async clipboard copy and update/autostart results (non-blocking) */
         bool any_clip_pending = false;
         tr_panel_poll_pending_clips(&p, now, &any_clip_pending);
-        tr_panel_poll_wake_result(&p, now);
         tr_panel_poll_update_result(&p);
         tr_panel_poll_autostart_result(&p);
-
-        /* Harvest async peer probe results & kick periodic discovery */
-        tr_panel_poll_peer_probe_result(&p);
-        if (p.cfg.fuzz_steps == 0 && p.configured && !p.probe_thread_active &&
-            p.next_probe_ms > 0 && now >= p.next_probe_ms) {
-            tr_panel_start_peer_probe_async(&p);
-        }
 
         /* Harvest async live-state refresh & kick periodic refresh every 4s */
         tr_panel_poll_refresh_result(&p);
@@ -687,8 +604,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
 
         int timeout_ms = (p.cfg.fuzz_steps > 0 && p.configured) ? 5
                        : (any_clip_pending ? 20
-                       : (any_active_timer || p.probe_thread_active || p.wake_thread_active ||
-                          p.update_thread_active || p.refresh_thread_active ? 80 : 500));
+                       : (any_active_timer || p.update_thread_active || p.refresh_thread_active ? 80 : 500));
 
         struct pollfd pfds[3];
         nfds_t nfds = 1;
@@ -745,16 +661,6 @@ cleanup:
     tr_panel_cleanup_refresh(&p);
     tr_panel_cleanup_autostart(&p);
     tr_panel_cleanup_update(&p);
-    tr_panel_cleanup_wake(&p);
-    if (p.probe_thread_active) {
-        atomic_store(&p.probe_stop, true);
-        pthread_join(p.probe_thread, NULL);
-        p.probe_thread_active = false;
-    }
-    if (p.probe_mu_init) {
-        pthread_mutex_destroy(&p.probe_mu);
-        p.probe_mu_init = false;
-    }
     if (p.wake_evfd >= 0) {
         close(p.wake_evfd);
         p.wake_evfd = -1;

@@ -65,19 +65,6 @@ enum UITestHarness {
         check(cs.height >= HubTheme.minHeight - 1 && cs.height <= HubTheme.maxManualHeight + 1, details)
     }
 
-    private static func makePeers() -> [DesktopPeer] {
-        [
-            DesktopPeer(id: "p1", name: "Studio Mac", available: true, latencyMs: 12, networkPath: "direct", deviceType: "desktop"),
-            DesktopPeer(id: "p2", name: "Workstation", available: true, latencyMs: 95, networkPath: "relay:tok", viewing: true, deviceType: "desktop"),
-            DesktopPeer(id: "p3", name: "Living Room", available: false, deviceType: "desktop",
-                        lan: [LANInterface(name: "en0", mac: "AA:BB:CC:DD:EE:FF", ip: "192.168.1.50", broadcast: "192.168.1.255", subnet: "192.168.1.0/24")],
-                        lastSeen: Date().addingTimeInterval(-7200)),
-            DesktopPeer(id: "p5", name: "Office iMac", available: false, deviceType: "desktop",
-                        lastSeen: Date().addingTimeInterval(-900)),
-            DesktopPeer(id: "p4", name: "Laptop", available: true, latencyMs: 40, networkPath: "direct", deviceType: "laptop")
-        ]
-    }
-
     private static func makeIfaces() -> [DirectNetworkInterface] {
         [
             DirectNetworkInterface(name: "en0", address: "192.168.1.10", label: "Wi-Fi · 192.168.1.10"),
@@ -114,7 +101,6 @@ enum UITestHarness {
             fail("smoke-init")
         }
         let model = ctrl.model
-        let peers = makePeers()
         let ifaces = makeIfaces()
 
         check(win.isVisible, "smoke-visible")
@@ -153,21 +139,14 @@ enum UITestHarness {
         model.performBatch {
             model.screenRecording = true
             model.accessibility = true
-            model.remoteURL = "https://smoke-mac.ts.net:7443"
-            model.networkError = nil
             model.directEnabled = true
             model.directToken = "0123456789abcdef0123456789abcdef"
             model.directInterfaces = ifaces
             model.selectedDirectAddress = ifaces[0].address
-            model.peers = peers
         }
         win.layoutIfNeeded()
         check(vc.permissionsBanner.view.isHidden && !vc.shareCard.isHidden, "smoke-share")
-        check(!vc.peersCard.isHidden && vc.emptyCard.isHidden, "smoke-peers")
-
-        check(vc.directTabBtn.control.accessibilityPerformPress(), "smoke-tab-direct")
-        win.layoutIfNeeded()
-        check(model.shareTab == .direct && !vc.directCard.view.isHidden, "smoke-tab-direct-state")
+        check(!vc.directCard.view.isHidden, "smoke-direct-card")
 
         check(vc.directCard.portPill.accessibilityPerformPress(), "smoke-popover-open")
         pump(0.02)
@@ -197,10 +176,10 @@ enum UITestHarness {
         pump(0.02)
         check(vc.directCard.portPill.accessibilityPerformPress(), "smoke-disabled-popover-close")
 
-        check(vc.tailscaleTabBtn.control.accessibilityPerformPress(), "smoke-tab-ts")
-        win.layoutIfNeeded()
-        check(model.shareTab == .tailscale && !vc.tailscaleCard.view.isHidden, "smoke-tab-ts-state")
-
+        model.performBatch {
+            model.directEnabled = true
+            model.directError = nil
+        }
         let prevConnections = model.connections
         model.connections = 1
         win.appearance = NSAppearance(named: .darkAqua)
@@ -337,7 +316,6 @@ enum UITestHarness {
             fail("fuzz-init")
         }
         let model = ctrl.model
-        let peers = makePeers()
         let ifaces = makeIfaces()
         let langs = ["en", "zh-Hans", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt"]
         var state = seed
@@ -364,12 +342,7 @@ enum UITestHarness {
                 model.performBatch { model.screenRecording = ready; model.accessibility = ready }
                 if !ready { popoverOpen = false }
             case 3:
-                if isOpen && model.screenRecording && model.accessibility {
-                    let toTailscale = (nextRand(&state) & 1) == 0
-                    let btn = toTailscale ? vc.tailscaleTabBtn.control : vc.directTabBtn.control
-                    _ = btn.accessibilityPerformPress()
-                    if toTailscale { popoverOpen = false }
-                }
+                model.connections = Int(nextRand(&state) % 4)
             case 4:
                 let on = (nextRand(&state) & 1) == 1
                 let noIf = (nextRand(&state) % 3) == 0
@@ -381,27 +354,14 @@ enum UITestHarness {
                     model.directError = hasErr ? "Port in use" : nil
                 }
             case 5:
-                if isOpen && model.screenRecording && model.accessibility && model.shareTab == .direct {
+                if isOpen && model.screenRecording && model.accessibility {
                     vc.directCard.togglePortPopover()
                     popoverOpen.toggle()
                 }
             case 6:
-                let count = Int(nextRand(&state) % UInt64(peers.count + 1))
-                let hasErr = count == 0 && (nextRand(&state) & 1) == 0
-                let disc = count == 0 && (nextRand(&state) & 1) == 0
-                model.performBatch {
-                    model.peers = Array(peers.prefix(count))
-                    model.discoveryError = hasErr ? "Disconnected" : nil
-                    model.discovering = disc
-                }
+                model.displayError = (nextRand(&state) & 1) == 0 ? nil : "Display unavailable"
             case 7:
-                let online = (nextRand(&state) & 1) == 1
-                let conns = online ? Int(nextRand(&state) % 3) : 0
-                model.performBatch {
-                    model.remoteURL = online ? "https://fuzz.ts.net:7443" : nil
-                    model.networkError = online ? nil : "HTTPS required"
-                    model.connections = conns
-                }
+                model.selectedDirectAddress = ifaces[Int(nextRand(&state) % UInt64(ifaces.count))].address
             case 8:
                 AppLanguage.shared.overrideCode = langs[Int(nextRand(&state) % UInt64(langs.count))]
             case 9:

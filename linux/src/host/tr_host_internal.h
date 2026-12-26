@@ -12,7 +12,6 @@
 #include "tr_input.h"
 #include "tr_json.h"
 #include "tr_omarchy.h"
-#include "tr_tailscale.h"
 #include "mdns/tr_mdns.h"
 #include "transfer/tr_transfer.h"
 #include "tailrtc.h"
@@ -122,9 +121,6 @@ struct tr_host {
     bool local_key_written;
     char url[320];
     tr_vdisp_state_t vdisp;
-    bool serve_started;
-    bool serve_owned;
-
     tailhttp_server_t *http;
     tailhttp_server_t *direct_http;
     tr_mdns_t *direct_mdns;
@@ -133,8 +129,6 @@ struct tr_host {
     char direct_error[192];
     tr_transfer_t *transfer;
     tr_input_t *input;
-    tr_ts_status_t ts;
-    void *peer_cache;
     tr_omarchy_theme_t omarchy;
     tr_sleep_inhibit_t sleep_inhibit;
     tr_update_info_t update;
@@ -175,7 +169,6 @@ bool tr_host_is_short_direct_token(const char *token);
 bool tr_host_direct_token_matches(const char *candidate, const char *expected);
 void tr_host_format_direct_share_url(const char *ip, uint16_t port, const char *token,
                                      char *out, size_t cap);
-bool tr_host_refresh_tailscale_state(tr_host_t *host, bool force_query);
 void tr_host_refresh_idle_inhibit_locked(tr_host_t *host);
 void tr_host_sync_sleep_inhibit(tr_host_t *host);
 bool tr_host_detach_session_locked(tr_host_t *host, tr_session_t *s);
@@ -202,11 +195,6 @@ void tr_host_handle_device(tr_host_t *host, tailhttp_conn_t *conn,
                            const tailhttp_req_t *req, bool is_direct_req);
 void tr_host_handle_wake(tr_host_t *host, tailhttp_conn_t *conn,
                          const tailhttp_req_t *req, bool is_direct_req, bool local);
-
-/* tr_host_peers.c */
-void tr_host_peers_cancel(tr_host_t *host);
-void tr_host_peers_stop(tr_host_t *host);
-void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
 
 /* tr_host_media.c */
 void tr_host_media_on_datachannel_open(tr_session_t *s, const char *label);

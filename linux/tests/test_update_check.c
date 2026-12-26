@@ -580,7 +580,7 @@ static void test_http_update_contract(const char *host_bin) {
         char *const argv[] = {
             (char *)host_bin, "up", "--direct",
             "--port", port_str, "--token", "TEST12",
-            "--no-serve", "--web-dir", web_dir, NULL
+            "--web-dir", web_dir, NULL
         };
         execv(host_bin, argv);
         _exit(127);

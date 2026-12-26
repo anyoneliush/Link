@@ -7,7 +7,7 @@
 #include "Json.h"
 #include "Service.h"
 #include "SettingsStore.h"
-#include "Tailnet.h"
+#include "HostInfo.h"
 #include "transfer/Transfer.h"
 #include "updater/Updater.h"
 #include "VirtualDisplay.h"

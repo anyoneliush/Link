@@ -11,31 +11,18 @@ struct LanguageOption {
 };
 
 enum class Key {
-    // Tray & general
     AppTitle,
     TrayOpen,
-    TrayUpdateAvailableFmt, // "Update Available (v{version})…"
+    TrayUpdateAvailableFmt,
     TrayQuit,
-
-    // Panel header & status
     StatusStarting,
     StatusOffline,
     StatusNoDisplay,
     StatusReady,
-    StatusConnectedFmt, // "{n} connected"
-
-    // Share This PC card
+    StatusConnectedFmt,
     SectionShareThisPc,
-    ThisPc,
-    HintStartingHost,
-    HintWaitingHost,
-    HintScanOrCopy,
-    HintConnectingTailscale,
-    HintConnectDisplay,
     BtnCopyLink,
     BtnCopied,
-
-    // Direct Network pill & inline card & port popover
     DirectCardTitle,
     DirectSubtitleInactive,
     DirectSubtitleActive,
@@ -45,40 +32,18 @@ enum class Key {
     DirectApplyBtn,
     DirectRotateTooltip,
     DirectInvalidPort,
-
-    // My Devices section
-    SectionMyDevices,
-    DevicesLooking,
-    DevicesEmpty,
-    DeviceOnline,
-    DeviceLastSeenOnline,
-    DeviceConnectBtn,
-    DeviceConnected,
-    DeviceControlling,
-    DeviceShowBtn,
-    DeviceAccessibleOnlineFmt,   // "Connect to {name}, online"
-    DeviceAccessibleLastSeenFmt, // "Connect to {name}, last seen online"
-
-    // Footer & settings
     RemoteUnlockLabel,
     RemoteUnlockTooltip,
     LaunchAtLoginLabel,
-    LanguageFollowSystem,
-
-    // Auto-update UI
     UpdateCheckMenu,
     UpdateAvailableTitle,
     UpdateUpToDateTitle,
-    UpdateUpToDateBodyFmt, // "You're up to date! TailRemote {version} is the latest version."
+    UpdateUpToDateBodyFmt,
     UpdateDownloading,
     UpdateVerifying,
     UpdateInstalling,
     UpdateNowBtn,
     UpdateLaterBtn,
-
-    // Virtual Display UI
-    VddAddMenu,
-    VddRemoveMenu,
     VddDialogTitle,
     VddDialogBody,
     VddInstallBtn,
@@ -86,8 +51,6 @@ enum class Key {
     VddDownloading,
     VddVerifying,
     VddInstalling,
-
-    // Native Installer UI
     InstSubtitle,
     InstRemoteUnlockOpt,
     InstDesktopShortcutOpt,
@@ -103,43 +66,18 @@ enum class Key {
     InstUninstalling,
     InstUninstallDone,
     InstCloseBtn,
-
-    // Tailscale HTTPS guide
-    TailscaleHttpsRequired,
-    TailscaleOpenConsole,
-    TailscaleGetTailscale,
-    TailscaleNotInstalled,
-
-    // AI troubleshooting
     AiCopyBtn,
     AiCopiedBtn,
-
-    // Wake-on-LAN
-    DeviceOffline,
-    DeviceWakeBtn,
-    DeviceWakeSentViaFmt,
-    DeviceWakeNoRelay,
-    DeviceWakeFailed,
-
-    TimeJustNow,
-    TimeMinAgoFmt,
-    TimeHourAgoFmt,
-    TimeDayAgoFmt,
-
-    // English-only technical errors (non-English tables omit these and fall back to kEn)
     DirectStatusNoInterface,
-    DevicesLoadFailed,
     ErrClipboardBusy,
-    ErrOpenBrowser,
     ErrUpdateLogin,
     ErrEnableRemoteUnlock,
     ErrDisableRemoteUnlock,
     UpdateCheckFailedTitle,
-    UpdateCheckFailedBodyFmt, // "Could not check for updates: {error}"
+    UpdateCheckFailedBodyFmt,
     VddFailedTitle,
-    VddFailedBodyFmt, // "Could not set up virtual display: {error}"
+    VddFailedBodyFmt,
     AiDirectFailed,
-    AiTailscaleFailed,
 
     Count
 };

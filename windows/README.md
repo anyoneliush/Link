@@ -1,6 +1,6 @@
 # Windows host
 
-Install via the single-file `TailRemote-windows-x64-setup.exe` installer (or extract the portable `.zip` and run `TailRemote.exe` in the signed-in desktop session). Install Tailscale, connect it to the tailnet and enable HTTPS (or switch to LAN / VPN mode). The native Win32 panel uses the Windows system libraries. The tray menu opens the panel or quits the host. Use the HTTPS address shown in the panel on another tailnet device.
+Install via the single-file `TailRemote-windows-x64-setup.exe` installer (or extract the portable `.zip` and run `TailRemote.exe` in the signed-in desktop session). Connect clients over a trusted LAN or an encrypted VPN / private overlay and share one of the Direct Network addresses shown in the panel. The native Win32 panel uses the Windows system libraries. The tray menu opens the panel or quits the host.
 
 ## Command-line build
 

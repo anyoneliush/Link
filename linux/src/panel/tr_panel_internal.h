@@ -96,31 +96,7 @@ typedef struct {
     tr_panel_state_t state;
     tr_layout_t layout;
     int64_t last_refresh_ms;
-
-    /* Async peer discovery (/api/device probing via shared tr_curl) */
-    pthread_t probe_thread;
-    pthread_mutex_t probe_mu;
-    bool probe_mu_init;
-    atomic_bool probe_stop;
-    bool probe_thread_active;
-    bool probe_done;
-    bool probe_has_result;
-    tr_panel_peer_t probe_result[TR_DISCOVERY_MAX_PEERS];
-    size_t probe_result_count;
-    int64_t next_probe_ms;
-    int64_t next_peer_age_sec;
-
-    /* Async Wake-on-LAN worker */
-    pthread_t wake_thread;
-    pthread_mutex_t wake_mu;
-    bool wake_mu_init;
-    bool wake_thread_active;
-    bool wake_done;
-    char wake_peer_id[128];
-    char wake_peer_dns[256];
-    char wake_feedback[96];
-    bool wake_is_err;
-    int wake_evfd;
+    int wake_evfd; /* eventfd used to wake the poll loop after async work */
 
     /* Async live-state refresh worker */
     pthread_t refresh_thread;
@@ -158,7 +134,6 @@ typedef struct {
         pid_t pid;
         int kind;
         uint32_t gen;
-        char peer_id[128];
         int64_t deadline_ms;
     } pending_clips[4];
 
@@ -173,8 +148,6 @@ typedef struct {
     } pending_ai_fix;
 } tr_wl_panel_t;
 
-void tr_panel_start_peer_probe_async(tr_wl_panel_t *p);
-void tr_panel_poll_peer_probe_result(tr_wl_panel_t *p);
 void tr_panel_start_refresh_async(tr_wl_panel_t *p);
 void tr_panel_invalidate_refresh(tr_wl_panel_t *p);
 void tr_panel_poll_refresh_result(tr_wl_panel_t *p);
@@ -186,13 +159,10 @@ void tr_panel_gfx_unload(tr_gfx_t *g);
 void tr_panel_show_toast(tr_wl_panel_t *p, const char *msg, int64_t duration_ms);
 void tr_panel_poll_pending_clips(tr_wl_panel_t *p, int64_t now, bool *any_pending);
 void tr_panel_cleanup_pending_clips(tr_wl_panel_t *p);
-void tr_panel_poll_wake_result(tr_wl_panel_t *p, int64_t now);
-void tr_panel_cleanup_wake(tr_wl_panel_t *p);
 void tr_panel_poll_update_result(tr_wl_panel_t *p);
 void tr_panel_cleanup_update(tr_wl_panel_t *p);
 void tr_panel_poll_autostart_result(tr_wl_panel_t *p);
 void tr_panel_cleanup_autostart(tr_wl_panel_t *p);
-void tr_panel_action_copy_url(tr_wl_panel_t *p);
 void tr_panel_action_copy_direct_url(tr_wl_panel_t *p);
 void tr_panel_relayout(tr_wl_panel_t *p);
 void tr_panel_sync_size_limits(tr_wl_panel_t *p);

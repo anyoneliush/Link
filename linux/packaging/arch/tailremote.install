@@ -1,6 +1,6 @@
 post_install() {
     printf '==> Enable the user service with: systemctl --user enable --now tailremote-host.service\n'
-    printf '==> If a host firewall is active, allow TailRemote traffic: tcp:7443 + ephemeral WebRTC UDP on tailscale0 (or Direct-mode TCP + WebRTC UDP).\n'
+    printf '==> Direct Network uses TCP 7444 by default plus ephemeral WebRTC UDP. Allow both from trusted LAN or VPN peers only.\n'
 }
 
 post_upgrade() {

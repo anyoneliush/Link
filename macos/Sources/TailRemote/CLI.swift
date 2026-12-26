@@ -64,14 +64,14 @@ enum TailRemoteCLI {
     @inline(never)
     private static func printHelp() {
         puts("""
-        TailRemote - Remote desktop over Tailscale
+        TailRemote - Direct remote desktop over LAN / VPN
 
         Usage:
           tailremote                         Open the TailRemote desktop window
           tailremote start [--headless]      Launch host in background and wait until ready
           tailremote stop                    Stop the running TailRemote host
-          tailremote status                  Show host status, URL, displays, and online peers
-          tailremote url                     Print this device's HTTPS remote desktop URL
+          tailremote status                  Show host status, URLs, displays, and sessions
+          tailremote url                     Print this device's Direct Network URLs
           tailremote update                  Check for updates and install if available
           tailremote display add --width W --height H [--hidpi]
                                              Create a virtual display
@@ -79,7 +79,7 @@ enum TailRemoteCLI {
           tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener
           tailremote direct off              Disable Direct Network listener
           tailremote direct rotate-token     Generate a new Direct Network access token
-          tailremote wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
+          tailremote wake <mac>              Send a Wake-on-LAN packet to a MAC address
           tailremote --help                  Show this help message
 
         Troubleshooting & agent guide: https://tailremote.com/SKILL.md
@@ -90,8 +90,8 @@ enum TailRemoteCLI {
 
     @inline(never)
     private static func runStart(args: [String]) -> Int32 {
-        if let status = fetchStatus(), rawStr(status, "url") != nil {
-            return emitStatus(status, includePeers: false)
+        if let status = fetchStatus(), isDirectListening(status) {
+            return emitStatus(status)
         }
 
         let appURL = resolveAppBundleURL()
@@ -105,17 +105,17 @@ enum TailRemoteCLI {
         for _ in 0..<60 {
             if let status = fetchStatus() {
                 lastStatus = status
-                if let url = rawStr(status, "url"), !url.isEmpty {
-                    return emitStatus(status, includePeers: false)
+                if isDirectListening(status) {
+                    return emitStatus(status)
                 }
-                if let err = rawStr(status, "networkError"), !err.isEmpty {
-                    return emitStatus(status, includePeers: false)
+                if let direct = dictVal(status, "direct"), rawStr(direct, "error") != nil {
+                    return emitStatus(status)
                 }
             }
             Thread.sleep(forTimeInterval: 0.25)
         }
         if let lastStatus {
-            return emitStatus(lastStatus, includePeers: false)
+            return emitStatus(lastStatus)
         }
         return failC("Timed out waiting for TailRemote host on 127.0.0.1:17581.")
     }
@@ -137,10 +137,12 @@ enum TailRemoteCLI {
         guard let status = fetchStatus() else {
             return fail(notRunningMsg)
         }
-        guard let url = rawStr(status, "url"), !url.isEmpty else {
-            return fail(rawStr(status, "networkError") ?? "Tailscale HTTPS URL is not ready yet.")
+        let direct = dictVal(status, "direct")
+        let urls = strsVal(direct, "urls")
+        guard boolVal(direct, "listening"), !urls.isEmpty else {
+            return fail(rawStr(direct, "error") ?? "Direct Network is not ready. Enable it with `tailremote direct on`.")
         }
-        out(url)
+        for url in urls { out(url) }
         return 0
     }
 
@@ -148,11 +150,10 @@ enum TailRemoteCLI {
     private static func runStatus() -> Int32 {
         guard let status = fetchStatus() else {
             fputs("Status:   Not running\n", stderr)
-            emitPeers(stream: stderr)
             fputs("\nAction required:\n  - TailRemote is not running. Run `tailremote start`.\n", stderr)
             return 1
         }
-        return emitStatus(status, includePeers: true)
+        return emitStatus(status)
     }
 
     @inline(never)
@@ -194,41 +195,6 @@ enum TailRemoteCLI {
                 out("Updating " + current + " -> " + available + "...")
                 return 0
             }
-        }
-    }
-
-    @inline(never)
-    private static func discoverPeerLines() -> (lines: [String], error: String?) {
-        do {
-            let nodes = try TSAccess.peersSync()
-            let peers = try PeerDiscovery.discoverSync(recent: [:], nodes: nodes)
-            var byID: [String: TSAccess.Node] = [:]
-            for n in nodes { byID[n.ID] = n }
-            var lines: [String] = []
-            for peer in peers {
-                let node = byID[peer.id]
-                let url = node?.url?.absoluteString ?? ""
-                var meta = ""
-                if let os = node?.OS, !os.isEmpty { appendMeta(&meta, os) }
-                appendMeta(&meta, peer.available ? "online" : "offline")
-                if peer.available {
-                    let path = peer.networkPath ?? ""
-                    let ms = peer.latencyMs.map { String($0) + "ms" } ?? ""
-                    if !path.isEmpty && !ms.isEmpty {
-                        appendMeta(&meta, path + " " + ms)
-                    } else if !path.isEmpty {
-                        appendMeta(&meta, path)
-                    } else if !ms.isEmpty {
-                        appendMeta(&meta, ms)
-                    }
-                }
-                var summary = peer.name + " (" + meta + ")"
-                if !url.isEmpty { summary += ": " + url }
-                lines.append(summary)
-            }
-            return (lines, nil)
-        } catch {
-            return ([], error.localizedDescription)
         }
     }
 
@@ -364,7 +330,7 @@ enum TailRemoteCLI {
                 broadcastOverride = args[i + 1]
                 i += 2
             } else if arg == "--help" || arg == "-h" {
-                puts("Usage: tailremote wake <peer|mac> [--broadcast <ip>]")
+                puts("Usage: tailremote wake <mac> [--broadcast <ip>]")
                 return 0
             } else if arg.hasPrefix("-") {
                 return fail("Unknown flag: " + arg)
@@ -376,44 +342,18 @@ enum TailRemoteCLI {
             }
         }
         guard let target, !target.isEmpty else {
-            return failC("Usage: tailremote wake <peer|mac> [--broadcast <ip>]")
+            return failC("Usage: tailremote wake <mac> [--broadcast <ip>]")
         }
         if let broadcastOverride, !WakeOnLAN.isValidBroadcastIPv4(broadcastOverride) {
             return fail("Invalid broadcast IPv4 address: " + broadcastOverride)
         }
-
-        let cached = WakeOnLAN.findCachedPeer(matching: target)
-        let targetInterfaces = WakeOnLAN.resolveInterfaces(for: target, cached: cached)
-        let rawMAC = WakeOnLAN.normalizeMAC(target)
-        let localName = Host.current().localizedName ?? "this Mac"
-
-        if targetInterfaces.isEmpty {
-            if let rawMAC {
-                do {
-                    try WakeOnLAN.sendMagicPacket(mac: rawMAC, broadcast: broadcastOverride)
-                    out("Wake packet sent via " + localName + " (" + rawMAC + ").")
-                    return 0
-                } catch {
-                    return fail(error.localizedDescription)
-                }
-            }
-            return fail("No cached MAC address found for '" + target + "'. Run `tailremote status` while the peer is online first, or pass a MAC address (XX:XX:XX:XX:XX:XX).")
+        guard let rawMAC = WakeOnLAN.normalizeMAC(target) else {
+            return fail("Invalid MAC address. Expected XX:XX:XX:XX:XX:XX.")
         }
-
+        let localName = Host.current().localizedName ?? "this Mac"
         do {
-            let localLANs = WakeOnLAN.activeLANInterfaces()
-            let hasLocalMatch = targetInterfaces.contains {
-                WakeOnLAN.matchesSubnet(interfaces: localLANs, subnet: $0.subnet, ip: $0.ip)
-            }
-            let onlinePeers = hasLocalMatch ? [] : ((try? PeerDiscovery.discoverSync(recent: [:])) ?? [])
-            let wakeResult = try WakeOnLAN.wakeInterfaces(
-                targetInterfaces,
-                broadcastOverride: broadcastOverride,
-                onlinePeers: onlinePeers,
-                localDeviceName: localName,
-                localLANs: localLANs
-            )
-            out("Wake packet sent via " + wakeResult.via + " (" + wakeResult.mac + ").")
+            try WakeOnLAN.sendMagicPacket(mac: rawMAC, broadcast: broadcastOverride)
+            out("Wake packet sent via " + localName + " (" + rawMAC + ").")
             return 0
         } catch {
             return fail(error.localizedDescription)
@@ -423,11 +363,16 @@ enum TailRemoteCLI {
     // MARK: - Helpers
 
     @inline(never)
-    private static func emitStatus(_ status: NSDictionary, includePeers: Bool) -> Int32 {
+    private static func isDirectListening(_ status: NSDictionary) -> Bool {
+        let direct = dictVal(status, "direct")
+        return boolVal(direct, "enabled") && boolVal(direct, "listening")
+            && !strsVal(direct, "urls").isEmpty && rawStr(direct, "error") == nil
+    }
+
+    @inline(never)
+    private static func emitStatus(_ status: NSDictionary) -> Int32 {
         let screenRecording = boolVal(status, "screenRecording")
         let accessibility = boolVal(status, "accessibility")
-        let url = rawStr(status, "url")
-        let networkError = rawStr(status, "networkError")
         let displays = dictsVal(status, "displays")
         let direct = dictVal(status, "direct")
         let directEnabled = boolVal(direct, "enabled")
@@ -444,10 +389,9 @@ enum TailRemoteCLI {
         if !accessibility {
             actions.append("Enable Accessibility for TailRemote in System Settings -> Privacy & Security -> Accessibility.")
         }
-        let tailscaleReady = url?.isEmpty == false && networkError == nil
         let directReady = directEnabled && boolVal(direct, "listening") && !directURLs.isEmpty && direct?["error"] == nil
-        if !tailscaleReady && !directReady {
-            actions.append(rawStr(direct, "error") ?? networkError ?? "Connect Tailscale and enable HTTPS on your tailnet, or enable Direct Network (`tailremote direct on`).")
+        if !directReady {
+            actions.append(rawStr(direct, "error") ?? "Enable Direct Network (`tailremote direct on`) and check the selected port and network interface.")
         }
         if displays.isEmpty {
             actions.append("No display detected. Run `tailremote display add --width 1920 --height 1080 --hidpi` to create a virtual display.")
@@ -455,24 +399,6 @@ enum TailRemoteCLI {
 
         let ready = actions.isEmpty
         let sessions = dictsVal(status, "sessions")
-        var hints: [String] = []
-        if !sessions.isEmpty {
-            var hasRelay = false
-            var relayedRegions: [String] = []
-            for sess in sessions {
-                guard let path = rawStr(sess, "networkPath"), path.hasPrefix("relay:") else { continue }
-                hasRelay = true
-                let region = String(path.dropFirst(6)).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !region.isEmpty && !relayedRegions.contains(region) {
-                    relayedRegions.append(region)
-                }
-            }
-            if hasRelay {
-                relayedRegions = relayedRegions.insertionSorted(by: <)
-                let derp = relayedRegions.isEmpty ? "DERP" : "DERP (" + relayedRegions.joined(separator: ", ") + ")"
-                hints.append("Active session is relayed via " + derp + ". Run `tailscale netcheck` and check proxy bypass (Tailscale app, 100.64.0.0/10, fd7a:115c:a1e0::/48), IPv6, or router UPnP/NAT-PMP.")
-            }
-        }
 
         outKV("Device:   ", rawStr(status, "name") ?? "Mac")
         if let version, !version.isEmpty {
@@ -494,7 +420,6 @@ enum TailRemoteCLI {
         let codecList = strsVal(status, "codecs").joined(separator: ",")
         outKV("Host:     ", "macOS " + osStr + " (" + arch + "), codecs=" + (codecList.isEmpty ? "none" : codecList))
         puts(ready ? "Status:   Ready" : "Status:   Action required")
-        outKV("URL:      ", url ?? "(unavailable)")
         if directEnabled {
             printSection("Direct:   enabled (port " + String(directPort) + ")", directURLs)
         } else {
@@ -523,27 +448,11 @@ enum TailRemoteCLI {
         if let dispErr = str(status, "displayError") {
             outKV("DisplayErr: ", dispErr)
         }
-        if includePeers {
-            emitPeers(stream: stdout)
-        }
         if !actions.isEmpty { printSectionC("\nAction required:", actions) }
-        if !hints.isEmpty { printSectionC("\nHints:", hints) }
-        if !actions.isEmpty || !hints.isEmpty {
+        if !actions.isEmpty {
             puts("\nHelp:     https://tailremote.com/SKILL.md")
         }
         return 0
-    }
-
-    @inline(never)
-    private static func emitPeers(stream: UnsafeMutablePointer<FILE>) {
-        let peers = discoverPeerLines()
-        if let error = peers.error, !error.isEmpty {
-            writeLine("Peers:    unavailable (" + error + ")", stream)
-        } else if peers.lines.isEmpty {
-            fputs("Peers:    none\n", stream)
-        } else {
-            printSectionC("Peers:", peers.lines, stream: stream)
-        }
     }
 
     @inline(never) private static func parseJSON(_ data: Data?) -> NSDictionary? {

@@ -1,6 +1,6 @@
 # Linux host
 
-Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`), sleep inhibit, Wake-on-LAN, and in-app updates.
+Native C11 Wayland host with Direct Network (LAN / VPN) access, PipeWire audio, Wayland/portal capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`), sleep inhibit, local-LAN Wake-on-LAN, and in-app updates.
 
 ## Install
 
@@ -15,7 +15,7 @@ Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, h
   systemctl --user enable --now tailremote-host.service
   ```
 
-Enable HTTPS Certificates in your [Tailscale Admin Console](https://login.tailscale.com/admin/dns) (or switch TailRemote to **LAN / VPN** mode), then run `tailremote status` or open the Hub UI (`tailremote`) to connect.
+Direct Network is enabled by default and listens on `0.0.0.0:7444`. Run `tailremote status` to copy a share URL/QR code, or open the Hub UI with `tailremote`. Use Direct Network only on a trusted LAN or inside an encrypted VPN such as WireGuard, Headscale, ZeroTier, or EasyTier; its HTTP signaling is not encrypted by TailRemote. Allow TCP `7444` and ephemeral WebRTC UDP from trusted peers only.
 
 ## Support Matrix
 

@@ -441,40 +441,29 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertEqual(res.status, 200)
     }
 
-    func testFirstRunDirectNetworkDefaultDependsOnTailscaleInstallation() throws {
+    func testFirstRunDirectNetworkDefaultsEnabledAndPreservesSettings() throws {
         let dir = root.appendingPathComponent("first-run-default", isDirectory: true)
         let file = dir.appendingPathComponent("settings.json")
 
-        let unsetNoTS = SettingsStore.loadDirectNetwork(from: file, tailscaleInstalled: { false })
-        XCTAssertTrue(unsetNoTS.enabled)
-        XCTAssertEqual(unsetNoTS.port, DirectNetworkConfig.defaultPort)
-
-        let unsetWithTS = SettingsStore.loadDirectNetwork(from: file, tailscaleInstalled: { true })
-        XCTAssertFalse(unsetWithTS.enabled)
-        XCTAssertEqual(unsetWithTS.port, DirectNetworkConfig.defaultPort)
+        let unset = SettingsStore.loadDirectNetwork(from: file)
+        XCTAssertTrue(unset.enabled)
+        XCTAssertEqual(unset.port, DirectNetworkConfig.defaultPort)
+        XCTAssertTrue(unset.token.isEmpty)
 
         try SettingsStore.saveDirectNetwork(DirectNetworkConfig(enabled: false, port: 7444, token: "A3K9M7"), to: file)
-        let explicitFalseNoTS = SettingsStore.loadDirectNetwork(from: file, tailscaleInstalled: { false })
-        XCTAssertFalse(explicitFalseNoTS.enabled)
-        XCTAssertEqual(explicitFalseNoTS.token, "A3K9M7")
+        let explicitFalse = SettingsStore.loadDirectNetwork(from: file)
+        XCTAssertFalse(explicitFalse.enabled)
+        XCTAssertEqual(explicitFalse.token, "A3K9M7")
 
         try Data("{\"directNetwork\":{\"enabled\":false}}".utf8).write(to: file)
-        let partialFalseNoTS = SettingsStore.loadDirectNetwork(from: file, tailscaleInstalled: { false })
-        XCTAssertFalse(partialFalseNoTS.enabled)
-        XCTAssertEqual(partialFalseNoTS.port, DirectNetworkConfig.defaultPort)
+        let partialFalse = SettingsStore.loadDirectNetwork(from: file)
+        XCTAssertFalse(partialFalse.enabled)
+        XCTAssertEqual(partialFalse.port, DirectNetworkConfig.defaultPort)
 
         try SettingsStore.saveDirectNetwork(DirectNetworkConfig(enabled: true, port: 8444, token: "B4M7N9"), to: file)
-        let explicitTrueWithTS = SettingsStore.loadDirectNetwork(from: file, tailscaleInstalled: { true })
-        XCTAssertTrue(explicitTrueWithTS.enabled)
-        XCTAssertEqual(explicitTrueWithTS.port, 8444)
-
-        let missingBin = dir.appendingPathComponent("missing-tailscale").path
-        XCTAssertFalse(TSAccess.isInstalled(candidates: [missingBin]))
-
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let fakeBin = dir.appendingPathComponent("tailscale")
-        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: fakeBin)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeBin.path)
-        XCTAssertTrue(TSAccess.isInstalled(candidates: [missingBin, fakeBin.path]))
+        let explicitTrue = SettingsStore.loadDirectNetwork(from: file)
+        XCTAssertTrue(explicitTrue.enabled)
+        XCTAssertEqual(explicitTrue.port, 8444)
     }
+
 }

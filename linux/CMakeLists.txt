@@ -116,8 +116,6 @@ target_link_libraries(tailhttp PRIVATE pthread)
 
 set(TR_WOL_SOURCES
   src/wol/tr_wol.c
-  src/wol/tr_wol_cache.c
-  src/wol/tr_wol_relay.c
 )
 
 set(TR_LINUX_SOURCES
@@ -128,7 +126,6 @@ set(TR_LINUX_SOURCES
   src/util/tr_diag.c
   src/util/tr_hypr.c
   src/tr_settings.c
-  src/tr_tailscale.c
   src/transfer/tr_transfer.c
   src/transfer/tr_transfer_clipboard.c
   src/transfer/tr_transfer_export.c
@@ -136,12 +133,9 @@ set(TR_LINUX_SOURCES
   src/mdns/tr_mdns.c
   src/host/tr_host.c
   src/host/tr_host_lock.c
-  src/host/tr_host_tailscale.c
   src/host/tr_host_http.c
-  src/host/tr_tailscale_proxy_peer.c
   src/host/tr_host_status.c
   src/host/tr_host_display.c
-  src/host/tr_host_peers.c
   src/host/focus/tr_host_focus.c
   src/host/tr_host_media.c
   src/host/media/tr_host_startup.c
@@ -194,7 +188,6 @@ set(TR_LINUX_SOURCES
   src/tr_audio_pipewire.c
   src/tr_omarchy.c
   src/panel/tr_panel_state.c
-  src/panel/tr_panel_peers.c
   src/panel/tr_panel_theme.c
   src/panel/tr_panel_runtime.c
   src/panel/tr_panel_layout.c
@@ -203,7 +196,6 @@ set(TR_LINUX_SOURCES
   src/panel/tr_panel_update_sheet.c
   src/panel/tr_panel_actions.c
   src/panel/tr_panel_browser.c
-  src/panel/tr_panel_peer_actions.c
   src/panel/tr_panel_events.c
   src/panel/tr_panel_wayland.c
   src/cli/tr_cli_http.c
@@ -337,9 +329,6 @@ if(BUILD_TESTING)
   add_executable(test_wol
     tests/test_wol.c
     ${TR_WOL_SOURCES}
-    src/util/tr_curl.c
-    src/tr_settings.c
-    src/tr_json.c
   )
   target_include_directories(test_wol PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -475,45 +464,6 @@ if(BUILD_TESTING)
   )
   add_test(NAME test_tailhttp_guards COMMAND test_tailhttp_guards)
 
-  add_executable(test_tailscale_proxy_peer
-    tests/test_tailscale_proxy_peer.c
-    src/host/tr_tailscale_proxy_peer.c
-  )
-  target_include_directories(test_tailscale_proxy_peer PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
-  )
-  target_compile_definitions(test_tailscale_proxy_peer PRIVATE _GNU_SOURCE)
-  target_compile_options(test_tailscale_proxy_peer PRIVATE -Wall -Wextra -Werror)
-  add_test(NAME test_tailscale_proxy_peer COMMAND test_tailscale_proxy_peer)
-
-  add_executable(test_tailscale
-    tests/test_tailscale.c
-    src/tr_tailscale.c
-    src/tr_json.c
-    src/tr_proc.c
-    src/util/tr_proc_spawn.c
-  )
-  target_include_directories(test_tailscale PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
-  )
-  target_compile_definitions(test_tailscale PRIVATE _GNU_SOURCE TR_TAILSCALE_TEST_HOOKS=1)
-  target_compile_options(test_tailscale PRIVATE
-    -Wall -Wextra -Werror
-    $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
-  )
-  add_test(NAME test_tailscale COMMAND test_tailscale)
-
-  add_executable(test_serve_error_log
-    tests/test_serve_error_log.c
-  )
-  target_include_directories(test_serve_error_log PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
-  )
-  target_compile_definitions(test_serve_error_log PRIVATE _GNU_SOURCE)
-  target_compile_options(test_serve_error_log PRIVATE -Wall -Wextra -Werror)
-  add_test(NAME test_serve_error_log COMMAND test_serve_error_log)
-
   add_executable(test_transfer_sanitize
     tests/test_transfer_sanitize.c
     src/transfer/tr_transfer.c
@@ -605,31 +555,24 @@ if(BUILD_TESTING)
   target_link_libraries(test_sway_displays PRIVATE pthread)
   add_test(NAME test_sway_displays COMMAND test_sway_displays)
 
-  add_executable(test_peers_auth
-    tests/test_peers_auth.c
+  add_executable(test_direct_http_auth
+    tests/test_direct_http_auth.c
     src/host/tr_host_http.c
-    src/host/tr_host_peers.c
-    src/mdns/tr_mdns.c
-    ${TR_WOL_SOURCES}
-    src/util/tr_curl.c
-    src/tr_tailscale.c
     src/tr_settings.c
     src/tr_json.c
-    src/tr_proc.c
-    src/util/tr_proc_spawn.c
   )
-  target_include_directories(test_peers_auth PRIVATE
+  target_include_directories(test_direct_http_auth PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc/include"
   )
-  target_compile_definitions(test_peers_auth PRIVATE _GNU_SOURCE)
-  target_compile_options(test_peers_auth PRIVATE
+  target_compile_definitions(test_direct_http_auth PRIVATE _GNU_SOURCE)
+  target_compile_options(test_direct_http_auth PRIVATE
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_peers_auth PRIVATE tailhttp dl pthread)
-  add_test(NAME test_peers_auth COMMAND test_peers_auth)
+  target_link_libraries(test_direct_http_auth PRIVATE tailhttp dl pthread)
+  add_test(NAME test_direct_http_auth COMMAND test_direct_http_auth)
 
   add_executable(test_mdns
     tests/test_mdns.c

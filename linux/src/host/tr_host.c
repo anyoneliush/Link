@@ -1,11 +1,14 @@
 #include "tr_host_internal.h"
-#include "tr_serve_error_log.h"
 #include "tr_settings.h"
 #include "wol/tr_wol.h"
 
+#include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
 #ifdef __linux__
 #include <sys/random.h>
 #endif
@@ -94,6 +97,31 @@ static int read_csprng_bytes(uint8_t *buf, size_t len) {
     }
     close(fd);
     return 0;
+}
+
+size_t tr_host_local_ipv4s(char out[][64], size_t max_out) {
+    if (!out || max_out == 0) return 0;
+    struct ifaddrs *ifaddr = NULL;
+    if (getifaddrs(&ifaddr) != 0 || !ifaddr) return 0;
+
+    size_t count = 0;
+    for (struct ifaddrs *ifa = ifaddr; ifa && count < max_out; ifa = ifa->ifa_next) {
+        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
+        if ((ifa->ifa_flags & IFF_UP) == 0 || (ifa->ifa_flags & IFF_LOOPBACK) != 0) continue;
+        struct sockaddr_in *sin = (struct sockaddr_in *)ifa->ifa_addr;
+        char ip[64];
+        if (!inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip))) continue;
+        bool dup = false;
+        for (size_t j = 0; j < count; ++j) {
+            if (strcmp(out[j], ip) == 0) {
+                dup = true;
+                break;
+            }
+        }
+        if (!dup) snprintf(out[count++], 64, "%s", ip);
+    }
+    freeifaddrs(ifaddr);
+    return count;
 }
 
 int tr_host_generate_direct_token(char *out, size_t cap) {
@@ -342,18 +370,8 @@ static uint64_t run_update_check(tr_host_t *host, uint64_t now) {
 static void *reaper_thread_main(void *arg) {
     tr_host_t *host = (tr_host_t *)arg;
     uint64_t start_ms = tr_host_now_ms();
-    uint64_t last_ts_check_ms = start_ms;
     const char *upd_env = getenv("TAILREMOTE_UPDATE_URL");
     uint64_t next_update_check_ms = start_ms + ((upd_env && upd_env[0]) ? 1000ULL : 5000ULL);
-    bool ts_needs_recovery = false;
-
-    pthread_mutex_lock(&host->mu);
-    if (!host->cfg.direct_mode) {
-        ts_needs_recovery = !host->ts.running || !host->ts.url[0] ||
-                            (!host->cfg.no_serve && !host->serve_started) ||
-                            host->ts.error[0] != '\0';
-    }
-    pthread_mutex_unlock(&host->mu);
 
     pthread_mutex_lock(&host->reaper_mu);
     while (!host->reaper_stop) {
@@ -368,7 +386,7 @@ static void *reaper_thread_main(void *arg) {
         clock_gettime(CLOCK_MONOTONIC, &ts);
         uint64_t cur_ms = tr_host_now_ms();
         bool update_soon = (next_update_check_ms <= cur_ms + 2000ULL);
-        ts.tv_sec += (idle_pending || update_soon) ? 1 : (ts_needs_recovery ? 4 : 5);
+        ts.tv_sec += (idle_pending || update_soon) ? 1 : 5;
         pthread_cond_timedwait(&host->reaper_cv, &host->reaper_mu, &ts);
         if (host->reaper_stop) break;
         pthread_mutex_unlock(&host->reaper_mu);
@@ -376,12 +394,6 @@ static void *reaper_thread_main(void *arg) {
         tr_host_reap_stale_sessions(host);
         cleanup_idle_virtual_display(host);
         uint64_t now = tr_host_now_ms();
-        bool periodic_check = (now >= last_ts_check_ms && (now - last_ts_check_ms) >= 30000ULL);
-        if (ts_needs_recovery || periodic_check) {
-            last_ts_check_ms = now;
-            ts_needs_recovery = tr_host_refresh_tailscale_state(host, periodic_check);
-            tr_host_sync_direct_mdns(host);
-        }
         pthread_mutex_lock(&host->mu);
         bool refresh_update = host->update_refresh_requested;
         bool install_update = host->update_install_requested;
@@ -421,7 +433,6 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
     if (!host) return NULL;
 
     host->cfg = *cfg;
-    if (host->cfg.https_port == 0) host->cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
     if (host->cfg.port == 0) host->cfg.port = 7442;
 
     if (cfg->web_dir && cfg->web_dir[0]) {
@@ -439,7 +450,7 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
     if (!cfg->direct_mode) {
         tr_direct_settings_t ds;
         tr_settings_load_direct(&ds);
-        host->direct_want_enabled = tr_settings_resolve_direct_enabled(&ds, tr_tailscale_is_installed());
+        host->direct_want_enabled = tr_settings_resolve_direct_enabled(&ds);
         if (tr_settings_is_valid_direct_port((int)ds.port, cfg->port)) {
             host->direct_port = ds.port;
         }
@@ -508,11 +519,6 @@ int tr_host_start(tr_host_t *host) {
         }
     }
 
-    tr_tailscale_query(&host->ts, host->cfg.https_port);
-    if (host->ts.hostname[0]) {
-        snprintf(host->hostname, sizeof(host->hostname), "%s", host->ts.hostname);
-    }
-
     tr_host_lock_start(host);
     if (tr_host_start_http(host) != 0) {
         tr_host_lock_stop(host);
@@ -525,30 +531,11 @@ int tr_host_start(tr_host_t *host) {
 
     uint16_t bound_port = tailhttp_port(host->http);
     if (host->cfg.direct_mode) {
-        char ips[4][64];
-        size_t n = tr_tailscale_local_ipv4s(ips, 4);
+        char ips[8][64];
+        size_t n = tr_host_local_ipv4s(ips, 8);
         tr_host_format_direct_share_url(n > 0 ? ips[0] : "127.0.0.1", bound_port,
                                         host->direct_token, host->url, sizeof(host->url));
-    } else if (host->ts.running && host->ts.url[0] && !host->cfg.no_serve) {
-        char serr[256] = {0};
-        if (tr_tailscale_serve_start(bound_port, host->cfg.https_port, serr, sizeof(serr)) == 0) {
-            host->serve_started = true;
-            host->serve_owned = true;
-            snprintf(host->url, sizeof(host->url), "%s", host->ts.url);
-        } else {
-            const char *cur_err = serr[0] ? serr : "tailscale serve failed";
-            pthread_mutex_lock(&host->mu);
-            snprintf(host->ts.error, sizeof(host->ts.error), "%s", cur_err);
-            snprintf(host->url, sizeof(host->url), "http://127.0.0.1:%u", (unsigned)bound_port);
-            pthread_mutex_unlock(&host->mu);
-            tr_serve_log_error_if_changed(stderr, "", cur_err);
-        }
-    } else if (host->ts.running && host->ts.url[0]) {
-        snprintf(host->url, sizeof(host->url), "%s", host->ts.url);
     } else {
-        if (host->ts.running && !host->ts.url[0] && !host->ts.error[0]) {
-            snprintf(host->ts.error, sizeof(host->ts.error), "Tailscale MagicDNS URL unavailable");
-        }
         snprintf(host->url, sizeof(host->url), "http://127.0.0.1:%u", (unsigned)bound_port);
     }
 
@@ -560,6 +547,10 @@ int tr_host_start(tr_host_t *host) {
             host->direct_http = srv;
             host->direct_port = tailhttp_port(srv);
             host->direct_error[0] = '\0';
+            char ips[8][64];
+            size_t n = tr_host_local_ipv4s(ips, 8);
+            tr_host_format_direct_share_url(n > 0 ? ips[0] : "127.0.0.1", host->direct_port,
+                                            host->direct_token, host->url, sizeof(host->url));
         } else {
             snprintf(host->direct_error, sizeof(host->direct_error),
                      "Failed to bind Direct Network port %u.", (unsigned)dp);
@@ -595,7 +586,6 @@ void tr_host_stop(tr_host_t *host) {
         pthread_mutex_unlock(&s->media_mu);
     }
     pthread_mutex_unlock(&host->mu);
-    tr_host_peers_cancel(host);
     if (host->reaper_started) {
         pthread_mutex_lock(&host->reaper_mu);
         host->reaper_stop = true;
@@ -622,12 +612,6 @@ void tr_host_stop(tr_host_t *host) {
         host->direct_port = 0;
     }
     tr_host_lock_stop(host);
-    tr_host_peers_stop(host);
-    if (host->serve_owned || host->serve_started) {
-        tr_tailscale_serve_stop(host->cfg.https_port);
-        host->serve_started = false;
-        host->serve_owned = false;
-    }
     tr_session_t *to_close[TR_MAX_SESSIONS];
     int close_count = 0;
     pthread_mutex_lock(&host->mu);
@@ -663,7 +647,6 @@ void tr_host_destroy(tr_host_t *host) {
     pthread_mutex_destroy(&host->vdisp_mu);
     pthread_mutex_destroy(&host->direct_ctrl_mu);
     pthread_mutex_destroy(&host->mu);
-    tr_ts_status_free(&host->ts);
     free(host);
 }
 
@@ -683,11 +666,11 @@ static void pick_primary_lan_ip(char *out, size_t cap) {
         return;
     }
     char ips[8][64];
-    size_t n = tr_tailscale_local_ipv4s(ips, 8);
+    size_t n = tr_host_local_ipv4s(ips, 8);
     for (size_t i = 0; i < n; ++i) {
         unsigned a = 0, b = 0, c = 0, d = 0;
         if (sscanf(ips[i], "%u.%u.%u.%u", &a, &b, &c, &d) == 4 &&
-            !(a == 169 && b == 254) && !(a == 100 && b >= 64 && b <= 127)) {
+            !(a == 169 && b == 254)) {
             snprintf(out, cap, "%s", ips[i]);
             return;
         }
@@ -699,27 +682,17 @@ void tr_host_sync_direct_mdns(tr_host_t *host) {
     if (!host) return;
     pthread_mutex_lock(&host->direct_ctrl_mu);
     pthread_mutex_lock(&host->mu);
-    bool ts_active = !host->stopping && !host->cfg.direct_mode && host->ts.running &&
-                     host->ts.url[0] != '\0' && (host->cfg.no_serve || host->serve_started) &&
-                     host->ts.error[0] == '\0';
     bool direct_active = !host->stopping &&
                          ((host->cfg.direct_mode && host->http != NULL) || host->direct_http != NULL);
-    uint16_t ts_port = host->cfg.https_port ? host->cfg.https_port : TR_TS_DEFAULT_HTTPS_PORT;
     uint16_t direct_port = host->cfg.direct_mode
                                ? (host->http ? tailhttp_port(host->http) : host->cfg.port)
                                : (host->direct_http ? tailhttp_port(host->direct_http) : host->direct_port);
-    char ts_url[256] = {0};
-    if (ts_active) snprintf(ts_url, sizeof(ts_url), "%s", host->ts.url);
     char hostname[128];
     snprintf(hostname, sizeof(hostname), "%s", host->hostname);
     pthread_mutex_unlock(&host->mu);
 
-    if (ts_active && !tr_tailscale_serve_is_active(ts_port)) {
-        ts_active = false;
-        ts_url[0] = '\0';
-    }
-    uint16_t port = ts_active ? ts_port : (direct_active ? direct_port : 0);
-    if ((!ts_active && !direct_active) || port == 0) {
+    uint16_t port = direct_active ? direct_port : 0;
+    if (!direct_active || port == 0) {
         tr_mdns_stop(host->direct_mdns);
         host->direct_mdns = NULL;
         pthread_mutex_unlock(&host->direct_ctrl_mu);
@@ -731,8 +704,7 @@ void tr_host_sync_direct_mdns(tr_host_t *host) {
     snprintf(cfg.display_name, sizeof(cfg.display_name), "%s", hostname);
     pick_primary_lan_ip(cfg.host_ip, sizeof(cfg.host_ip));
     cfg.port = port;
-    if (ts_url[0]) snprintf(cfg.url, sizeof(cfg.url), "%s", ts_url);
-    else snprintf(cfg.scheme, sizeof(cfg.scheme), "http");
+    snprintf(cfg.scheme, sizeof(cfg.scheme), "http");
     if (!tr_mdns_matches(host->direct_mdns, &cfg)) {
         tr_mdns_stop(host->direct_mdns);
         host->direct_mdns = tr_mdns_start(&cfg);

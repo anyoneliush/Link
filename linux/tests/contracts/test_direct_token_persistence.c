@@ -11,22 +11,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static bool g_tailscale_installed = false;
-
-bool tr_tailscale_is_installed(void) { return g_tailscale_installed; }
-int tr_tailscale_query(tr_ts_status_t *out, uint16_t https_port) {
-    (void)out; (void)https_port; return -1;
-}
-size_t tr_tailscale_local_ipv4s(char out[][64], size_t max_out) {
-    (void)out; (void)max_out; return 0;
-}
-int tr_tailscale_serve_start(uint16_t lp, uint16_t hp, char *err, size_t cap) {
-    (void)lp; (void)hp; (void)err; (void)cap; return -1;
-}
-int tr_tailscale_serve_stop(uint16_t hp) { (void)hp; return 0; }
-bool tr_tailscale_serve_is_active(uint16_t hp) { (void)hp; return false; }
-void tr_ts_status_free(tr_ts_status_t *st) { (void)st; }
-
 tr_input_t *tr_input_create(void) { return NULL; }
 void tr_input_destroy(tr_input_t *in) { (void)in; }
 void tr_input_set_idle_inhibit(tr_input_t *in, bool active) { (void)in; (void)active; }
@@ -50,10 +34,7 @@ int tr_host_start_http(tr_host_t *host) { (void)host; return -1; }
 tailhttp_server_t *tr_host_start_direct_listener(tr_host_t *host, uint16_t port) {
     (void)host; (void)port; return NULL;
 }
-bool tr_host_refresh_tailscale_state(tr_host_t *host, bool force) { (void)host; (void)force; return false; }
 void tr_host_teardown_session_resources(tr_session_t *s) { (void)s; }
-void tr_host_peers_cancel(tr_host_t *host) { (void)host; }
-void tr_host_peers_stop(tr_host_t *host) { (void)host; }
 
 const char *tr_update_platform_key(void) { return NULL; }
 bool tr_update_launch_terminal(const char *v, const char *u, const char *s) {
@@ -89,12 +70,9 @@ static void test_fresh_normal_mode_persists_token_across_restarts(void) {
     snprintf(settings_path, sizeof(settings_path), "%s/settings.json", cfg_dir);
     assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
 
-    g_tailscale_installed = false;
-
     tr_host_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.port = 7442;
-    cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
 
     tr_host_t *h1 = tr_host_create(&cfg);
     assert(h1 != NULL);
@@ -145,15 +123,12 @@ static void test_enabled_without_token_preserves_port_and_persists_token(void) {
     snprintf(settings_path, sizeof(settings_path), "%s/settings.json", cfg_dir);
     assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
 
-    const char *seed = "{\"directNetwork\":{\"enabled\":true,\"port\":7455},\"shareTab\":\"direct\"}";
+    const char *seed = "{\"directNetwork\":{\"enabled\":true,\"port\":7455}}";
     assert(tr_settings_write_atomic_0600(settings_path, seed, strlen(seed)));
-
-    g_tailscale_installed = true;
 
     tr_host_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.port = 7442;
-    cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
 
     tr_host_t *h1 = tr_host_create(&cfg);
     assert(h1 != NULL);
@@ -167,8 +142,6 @@ static void test_enabled_without_token_preserves_port_and_persists_token(void) {
     assert(ds.has_enabled && ds.enabled);
     assert(ds.port == 7455);
     assert(strcmp(ds.token, tok1) == 0);
-    assert(tr_settings_load_share_tab_is_direct());
-
     tr_host_t *h2 = tr_host_create(&cfg);
     assert(h2 != NULL);
     assert(strcmp(tr_host_direct_token(h2), tok1) == 0);
@@ -190,11 +163,9 @@ static void test_preconfigured_token_and_ephemeral_fresh_setup(void) {
     assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
 
     /* Fresh --direct ephemeral mode must not create settings.json. */
-    g_tailscale_installed = false;
     tr_host_config_t direct_cfg;
     memset(&direct_cfg, 0, sizeof(direct_cfg));
     direct_cfg.port = 7442;
-    direct_cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
     direct_cfg.direct_mode = true;
 
     tr_host_t *hd = tr_host_create(&direct_cfg);
@@ -216,7 +187,6 @@ static void test_preconfigured_token_and_ephemeral_fresh_setup(void) {
     tr_host_config_t normal_cfg;
     memset(&normal_cfg, 0, sizeof(normal_cfg));
     normal_cfg.port = 7442;
-    normal_cfg.https_port = TR_TS_DEFAULT_HTTPS_PORT;
 
     tr_host_t *hn = tr_host_create(&normal_cfg);
     assert(hn != NULL);

@@ -4,9 +4,10 @@ import Security
 
 struct DirectNetworkConfig: Equatable, Sendable {
     static let defaultPort: UInt16 = 7444
+    static let localAPIPort: UInt16 = 17581
 
     static func isValidPort(_ port: Int) -> Bool {
-        (1024...65535).contains(port) && port != Int(TSAccess.localPort) && port != TSAccess.remotePort
+        (1024...65535).contains(port) && port != Int(localAPIPort)
     }
 
     static func isValidPort(_ port: UInt16) -> Bool {
@@ -411,10 +412,7 @@ enum SettingsStore {
         return support.appending(path: "TailRemote/settings.json")
     }
 
-    static func loadDirectNetwork(
-        from url: URL = defaultURL,
-        tailscaleInstalled: () -> Bool = { TSAccess.isInstalled() }
-    ) -> DirectNetworkConfig {
+    static func loadDirectNetwork(from url: URL = defaultURL) -> DirectNetworkConfig {
         let root = readDictionary(from: url)
         if let sub = root["directNetwork"] as? [String: Any] {
             if var decoded = DirectNetworkConfig(dictionary: sub) {
@@ -428,7 +426,7 @@ enum SettingsStore {
                 return DirectNetworkConfig(enabled: enabled, port: port, token: token)
             }
         }
-        return DirectNetworkConfig(enabled: !tailscaleInstalled())
+        return DirectNetworkConfig(enabled: true)
     }
 
     static func saveDirectNetwork(_ config: DirectNetworkConfig, to url: URL = defaultURL) throws {

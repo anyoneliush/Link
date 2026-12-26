@@ -1,11 +1,11 @@
 #include "cli/tr_cli.h"
 #include "host/tr_host.h"
 #include "tr_settings.h"
-#include "tr_tailscale.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
 #include <limits.h>
+#include <netinet/in.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -280,7 +280,7 @@ bool tr_cli_extract_error(const char *body, size_t body_len, char *out, size_t c
 void tr_cli_print_direct_urls(uint16_t port, const char *token) {
     if (!token || !token[0]) return;
     char ips[8][64];
-    size_t n = tr_tailscale_local_ipv4s(ips, 8);
+    size_t n = tr_host_local_ipv4s(ips, 8);
     if (n == 0) return;
     printf("URLs:\n");
     for (size_t i = 0; i < n; ++i) {
@@ -292,8 +292,6 @@ void tr_cli_print_direct_urls(uint16_t port, const char *token) {
 
 void tr_cli_print_status_summary(const tr_jv_t *status) {
     if (!status) return;
-    const char *url = tr_jv_str(tr_jv_get(status, "url"), "");
-    const char *net_err = tr_jv_str(tr_jv_get(status, "networkError"), "");
     const tr_jv_t *direct = tr_jv_get(status, "direct");
     bool direct_enabled = tr_jv_bool(tr_jv_get(direct, "enabled"), false);
     int64_t direct_port = tr_jv_i64(tr_jv_get(direct, "port"), TR_DIRECT_DEFAULT_PORT);
@@ -302,7 +300,6 @@ void tr_cli_print_status_summary(const tr_jv_t *status) {
     size_t disp_count = tr_jv_is_arr(displays) ? tr_jv_len(displays) : 0;
 
     printf("Status:     Running\n");
-    printf("URL:        %s\n", url[0] ? url : "(unavailable)");
     if (direct_enabled) {
         printf("Direct:     enabled (port %lld)\n", (long long)direct_port);
         if (direct_tok[0]) {
@@ -315,8 +312,5 @@ void tr_cli_print_status_summary(const tr_jv_t *status) {
         printf("Displays:   %zu\n", disp_count);
     } else {
         printf("Displays:   none\n");
-    }
-    if (net_err[0]) {
-        printf("NetworkError: %s\n", net_err);
     }
 }

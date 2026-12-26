@@ -13,8 +13,7 @@ extension HostHTTPServer {
             return .error("Direct Network is disabled.", status: 403)
         }
         let headers = request.headers
-        guard headers["tailscale-funnel-request"] == nil,
-              let host = headers["host"], !host.isEmpty else {
+        guard let host = headers["host"], !host.isEmpty else {
             return .error("Direct connection required.", status: 403)
         }
 
@@ -104,7 +103,7 @@ extension HostHTTPServer {
             return .error("Authentication required.", status: 401, authRequired: true, extraHeaders: extra)
         }
         if request.path == "/api/peers" {
-            return .error("Tailnet access required.", status: 403)
+            return .error("Unknown endpoint.", status: 404)
         }
 
         let resp = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: host, inlineStatus: authenticated)

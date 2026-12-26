@@ -1,6 +1,6 @@
 #include "CliInternal.h"
 #include "Service.h"
-#include "Tailnet.h"
+#include "HostInfo.h"
 #include "WinFs.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -113,9 +113,9 @@ bool stopWindowsServiceIfRunning(bool& attempted, std::string& errOut) {
 } // namespace
 
 int runStart() {
-    if (auto status = fetchStatus(); status && !status->root().str("url").empty()) {
+    if (auto status = fetchStatus()) {
         ensureTrayRunning();
-        return emitStatus(*status, false);
+        return emitStatus(*status);
     }
 
     auto exe = fs::join(executableDirectory(), L"TailRemote.exe");
@@ -132,16 +132,12 @@ int runStart() {
         return fail("Could not launch TailRemote.exe");
     }
 
-    std::optional<JsonDoc> lastStatus;
     for (int i = 0; i < 60; ++i) {
         if (auto status = fetchStatus()) {
-            const bool done = !status->root().str("url").empty() || !status->root().str("networkError").empty();
-            lastStatus = std::move(status);
-            if (done) return emitStatus(*lastStatus, false);
+            return emitStatus(*status);
         }
         Sleep(250);
     }
-    if (lastStatus) return emitStatus(*lastStatus, false);
     return fail("Timed out waiting for TailRemote host on 127.0.0.1:17581.");
 }
 

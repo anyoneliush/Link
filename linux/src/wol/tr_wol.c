@@ -105,50 +105,6 @@ bool tr_wol_compute_subnet(uint32_t ip, uint32_t mask,
     return true;
 }
 
-bool tr_wol_parse_cidr(const char *cidr, uint32_t *out_network,
-                       uint32_t *out_mask, int *out_prefix) {
-    if (!cidr || !cidr[0]) return false;
-    const char *slash = strchr(cidr, '/');
-    if (!slash || slash == cidr || !slash[1] || strchr(slash + 1, '/') != NULL) return false;
-
-    size_t ip_len = (size_t)(slash - cidr);
-    if (ip_len >= 16) return false;
-    char ip_buf[16];
-    memcpy(ip_buf, cidr, ip_len);
-    ip_buf[ip_len] = '\0';
-
-    uint32_t ip = 0;
-    if (!tr_wol_parse_ipv4(ip_buf, &ip)) return false;
-
-    int prefix = 0;
-    for (const char *p = slash + 1; *p; ++p) {
-        if (*p < '0' || *p > '9' || prefix > 30) return false;
-        prefix = prefix * 10 + (*p - '0');
-    }
-    if (prefix < 1 || prefix > 30) return false;
-
-    uint32_t mask = (~0u) << (32 - prefix);
-    if (out_network) *out_network = ip & mask;
-    if (out_mask) *out_mask = mask;
-    if (out_prefix) *out_prefix = prefix;
-    return true;
-}
-
-bool tr_wol_ip_in_subnet(const char *ip, const char *cidr) {
-    uint32_t addr = 0, net = 0, mask = 0;
-    if (!tr_wol_parse_ipv4(ip, &addr)) return false;
-    if (!tr_wol_parse_cidr(cidr, &net, &mask, NULL)) return false;
-    return (addr & mask) == net;
-}
-
-bool tr_wol_subnets_match(const char *a, const char *b) {
-    uint32_t net_a = 0, net_b = 0;
-    int pref_a = 0, pref_b = 0;
-    if (!tr_wol_parse_cidr(a, &net_a, NULL, &pref_a)) return false;
-    if (!tr_wol_parse_cidr(b, &net_b, NULL, &pref_b)) return false;
-    return net_a == net_b && pref_a == pref_b;
-}
-
 bool tr_wol_is_valid_broadcast_ipv4(const char *ip) {
     uint32_t addr = 0;
     if (!tr_wol_parse_ipv4(ip, &addr)) return false;
@@ -168,7 +124,7 @@ bool tr_wol_is_allowed_local_broadcast(const char *ip,
 
 static bool is_excluded_iface_name(const char *name) {
     static const char *const k_prefixes[] = {
-        "lo", "tailscale", "utun", "wg", "zt", "tun", "tap",
+        "lo", "utun", "wg", "zt", "tun", "tap",
         "docker", "br-", "veth", "virbr", "podman", "cni",
         "flannel", "cali", "cilium", "kube", "bridge",
         "dummy", "sit", "ip6tnl", "gre", "ppp", NULL
@@ -246,7 +202,6 @@ size_t tr_wol_active_lan_interfaces(tr_lan_iface_t *out, size_t cap) {
         uint32_t b = (ip_val >> 16) & 0xFFu;
         bool excluded_ip = (a == 0) || (a == 127) ||
                            (a == 169 && b == 254) ||
-                           (a == 100 && b >= 64 && b <= 127) ||
                            (a == 198 && (b == 18 || b == 19));
         if (excluded_ip) continue;
 
@@ -295,76 +250,6 @@ size_t tr_wol_active_lan_interfaces(tr_lan_iface_t *out, size_t cap) {
         out[i] = items[i].iface;
     }
     return out_n;
-}
-
-int tr_wol_validate_request(bool is_direct, bool is_local,
-                            const char *body_json, size_t body_len,
-                            const tr_lan_iface_t *local_lans, size_t local_lan_count,
-                            char out_mac[18], char out_broadcast[16],
-                            char *err_buf, size_t err_cap, int *http_status_out) {
-    if (out_mac) out_mac[0] = '\0';
-    if (out_broadcast) out_broadcast[0] = '\0';
-
-    if (is_direct) {
-        wol_set_error(err_buf, err_cap, http_status_out, 403, "Tailnet access required.");
-        return -1;
-    }
-
-    tr_jv_t *body = tr_json_parse(body_json ? body_json : "", body_len);
-    if (!body || body->type != TR_JV_OBJECT) {
-        tr_json_free(body);
-        wol_set_error(err_buf, err_cap, http_status_out, 400, "Invalid JSON body.");
-        return -1;
-    }
-
-    const char *raw_mac = tr_jv_str(tr_jv_get(body, "mac"), NULL);
-    const char *raw_peer = is_local ? tr_jv_str(tr_jv_get(body, "peer"), NULL) : NULL;
-    const char *raw_bcast = tr_jv_str(tr_jv_get(body, "broadcast"), NULL);
-
-    char norm_mac[18] = {0};
-    if (raw_mac && raw_mac[0]) {
-        if (!tr_wol_normalize_mac(raw_mac, norm_mac)) {
-            tr_json_free(body);
-            wol_set_error(err_buf, err_cap, http_status_out, 400,
-                          "Invalid MAC address. Expected XX:XX:XX:XX:XX:XX.");
-            return -1;
-        }
-    } else if (raw_peer && raw_peer[0]) {
-        if (!tr_wol_normalize_mac(raw_peer, norm_mac)) {
-            tr_json_free(body);
-            wol_set_error(err_buf, err_cap, http_status_out, 404,
-                          "No cached MAC address found for peer.");
-            return -1;
-        }
-    } else {
-        tr_json_free(body);
-        wol_set_error(err_buf, err_cap, http_status_out, 400,
-                      "Invalid MAC address. Expected XX:XX:XX:XX:XX:XX.");
-        return -1;
-    }
-
-    char bcast_copy[16] = {0};
-    if (raw_bcast && raw_bcast[0]) {
-        tr_lan_iface_t discovered[16];
-        const tr_lan_iface_t *lans = local_lans;
-        size_t lan_n = local_lan_count;
-        if (!lans) {
-            lan_n = tr_wol_active_lan_interfaces(discovered, 16);
-            lans = discovered;
-        }
-        if (!tr_wol_is_allowed_local_broadcast(raw_bcast, lans, lan_n)) {
-            tr_json_free(body);
-            wol_set_error(err_buf, err_cap, http_status_out, 400,
-                          "Broadcast address must match a local LAN broadcast address or 255.255.255.255.");
-            return -1;
-        }
-        snprintf(bcast_copy, sizeof(bcast_copy), "%s", raw_bcast);
-    }
-
-    tr_json_free(body);
-    if (out_mac) snprintf(out_mac, 18, "%s", norm_mac);
-    if (out_broadcast) snprintf(out_broadcast, 16, "%s", bcast_copy);
-    return 0;
 }
 
 static void push_target(char targets[][16], size_t *count, size_t cap, const char *ip) {

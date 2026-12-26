@@ -1,7 +1,7 @@
 #pragma once
 #include "DirectNetwork.h"
+#include "HostInfo.h"
 #include "rtc/Session.h"
-#include "Tailnet.h"
 #include "transfer/Transfer.h"
 #include "updater/Updater.h"
 #include "TailHTTP.h"
@@ -37,8 +37,6 @@ struct HostState {
     std::wstring web;
     std::mutex mutex;
     std::mutex displayModeMutex;
-    Tailnet net;
-    PeerCache peerCache;
     DirectConfig directCfg;
     std::string directError;
     std::string lastSessionError;
@@ -53,28 +51,10 @@ struct HostState {
     bool restorePending = false;
     std::optional<std::chrono::steady_clock::time_point> idleSince;
     std::function<bool(const Req&)> local;
-    std::function<bool(int, int)> tailscaleProxyVerifier;
     std::function<std::vector<Display>()> available;
 
     explicit HostState(std::wstring transferDir = {}) : transfer(std::move(transferDir)) {}
 };
-struct PeerNetworkInfo {
-    std::string peerId;
-    std::string networkPath;
-};
-inline PeerNetworkInfo lookupPeerNetworkInfo(const std::vector<TailnetPeer>& peers, std::string_view owner) {
-    PeerNetworkInfo out;
-    for (const auto& peer : peers) {
-        for (const auto& ip : peer.ips) {
-            if (ip == owner) {
-                out.peerId = peer.id;
-                out.networkPath = peer.networkPathValue();
-                return out;
-            }
-        }
-    }
-    return out;
-}
 inline void recordSessionDiagLocked(HostState& state, const SessionDiag& d) {
     if (!d.error.empty()) {
         state.lastSessionError = d.error;
@@ -93,10 +73,9 @@ JsonDoc parseBody(const std::string& text);
 std::string peerIP(const Req& req);
 std::string directPeerIP(const Req& req);
 bool isDirectCookieValid(const Req& req, const std::string& token);
-void registerTailnetAuth(http::Server& server, HostState& state);
+void registerLocalAuth(http::Server& server, HostState& state);
 void registerDirectAuth(http::Server& srv, HostState& state);
 void expireAuthFailures(HostState& state);
 void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state);
 void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state);
-void registerPeersRoute(http::Server& server, HostState& state, std::function<void()> onLocalRequest = {});
 } // namespace tv::host_detail

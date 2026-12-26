@@ -1,9 +1,7 @@
 import { api } from './api.js';
 import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { localizeError, onLanguageChange, t } from './i18n.js';
-import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
-
-export { formatNetworkPath };
+import { el, renderStreamPanel, segmentedField } from './panel-stream.js';
 
 const $ = (id) => document.getElementById(id);
 

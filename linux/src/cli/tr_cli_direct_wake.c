@@ -1,21 +1,12 @@
 #include "cli/tr_cli.h"
 #include "host/tr_host.h"
 #include "tr_settings.h"
-#include "tr_tailscale.h"
 #include "wol/tr_wol.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <time.h>
 #include <unistd.h>
-
-static int64_t monotonic_ms(void) {
-    struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
-    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
-}
 
 static bool load_direct_state(uint16_t host_port, bool *enabled_out, uint16_t *port_out,
                               char *tok_out, size_t tok_cap, bool *from_host_out) {
@@ -38,7 +29,7 @@ static bool load_direct_state(uint16_t host_port, bool *enabled_out, uint16_t *p
 
     tr_direct_settings_t cfg;
     tr_settings_load_direct(&cfg);
-    if (enabled_out) *enabled_out = tr_settings_resolve_direct_enabled(&cfg, tr_tailscale_is_installed());
+    if (enabled_out) *enabled_out = tr_settings_resolve_direct_enabled(&cfg);
     if (port_out) *port_out = cfg.port ? cfg.port : TR_DIRECT_DEFAULT_PORT;
     if (tok_out && tok_cap > 0) snprintf(tok_out, tok_cap, "%s", cfg.token);
     return true;
@@ -138,7 +129,7 @@ int tr_cli_cmd_direct(int argc, char **argv) {
     }
 
     if (has_port && !tr_settings_is_valid_direct_port(set_port, host_port)) {
-        return tr_cli_fail("Direct port must be between 1024 and 65535 (excluding 7443 and 17581).");
+        return tr_cli_fail("Direct port must be between 1024 and 65535 and must not match the local control port.");
     }
 
     tr_jb_t jb;
@@ -164,7 +155,7 @@ int tr_cli_cmd_direct(int argc, char **argv) {
         tr_direct_settings_t cfg;
         tr_settings_load_direct(&cfg);
         if (!cfg.has_enabled) {
-            cfg.enabled = tr_settings_resolve_direct_enabled(&cfg, tr_tailscale_is_installed());
+            cfg.enabled = tr_settings_resolve_direct_enabled(&cfg);
         }
         if (cfg.port == 0) cfg.port = TR_DIRECT_DEFAULT_PORT;
         if (has_enabled) cfg.enabled = set_enabled;
@@ -234,7 +225,7 @@ int tr_cli_cmd_wake(int argc, char **argv) {
             }
             broadcast = argv[++i];
         } else if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
-            printf("Usage: tailremote wake <peer|mac> [--broadcast <ip>]\n");
+            printf("Usage: tailremote wake <mac> [--broadcast <ip>]\n");
             return 0;
         } else if (arg[0] == '-') {
             char msg[160];
@@ -250,11 +241,19 @@ int tr_cli_cmd_wake(int argc, char **argv) {
     }
 
     if (!target || !target[0]) {
-        return tr_cli_fail("Usage: tailremote wake <peer|mac> [--broadcast <ip>]");
+        return tr_cli_fail("Usage: tailremote wake <mac> [--broadcast <ip>]");
     }
     if (broadcast && !tr_wol_is_valid_broadcast_ipv4(broadcast)) {
         char msg[160];
         snprintf(msg, sizeof(msg), "Invalid broadcast IPv4 address: %s", broadcast);
+        return tr_cli_fail(msg);
+    }
+
+    char norm_mac[18];
+    if (!tr_wol_normalize_mac(target, norm_mac)) {
+        char msg[192];
+        snprintf(msg, sizeof(msg),
+                 "Invalid MAC address '%s'. Expected XX:XX:XX:XX:XX:XX.", target);
         return tr_cli_fail(msg);
     }
 
@@ -265,104 +264,12 @@ int tr_cli_cmd_wake(int argc, char **argv) {
 
     tr_lan_iface_t lans[16];
     size_t lan_n = tr_wol_active_lan_interfaces(lans, 16);
-
-    tr_wol_cached_peer_t *cached_list = NULL;
-    size_t cached_n = tr_wol_cache_load_alloc(&cached_list);
-    tr_wol_cached_peer_t found;
-    bool has_cached = tr_wol_cache_find_query(cached_list, cached_n, target, &found);
-
-    tr_lan_iface_t *target_ifaces = NULL;
-    size_t target_n = 0;
-    if (has_cached && found.lan_count > 0) {
-        target_ifaces = (tr_lan_iface_t *)calloc(found.lan_count, sizeof(*target_ifaces));
-        if (target_ifaces) {
-            target_n = tr_wol_resolve_interfaces(target, &found, target_ifaces, found.lan_count);
-        }
+    char err[192] = {0};
+    int status = 0;
+    if (tr_wol_send_magic_packet(norm_mac, broadcast, lans, lan_n,
+                                 err, sizeof(err), &status) != 0) {
+        return tr_cli_fail(err[0] ? err : "Could not send Wake-on-LAN packet.");
     }
-
-    if (target_n == 0) {
-        free(target_ifaces);
-        tr_wol_cache_free(cached_list, cached_n);
-        free(cached_list);
-
-        char norm_mac[18];
-        if (tr_wol_normalize_mac(target, norm_mac)) {
-            char err[192] = {0};
-            if (tr_wol_send_magic_packet(norm_mac, broadcast, lans, lan_n, err, sizeof(err), NULL) != 0) {
-                return tr_cli_fail(err[0] ? err : "Could not send Wake-on-LAN packet.");
-            }
-            printf("Wake packet sent via %s (%s).\n", local_name, norm_mac);
-            return 0;
-        }
-
-        char msg[384];
-        snprintf(msg, sizeof(msg),
-                 "No cached MAC address found for '%s'. Run `tailremote status` while the peer is online first, or pass a MAC address (XX:XX:XX:XX:XX:XX).",
-                 target);
-        return tr_cli_fail(msg);
-    }
-
-    bool needs_relay = false;
-    for (size_t i = 0; i < target_n; ++i) {
-        bool is_local = (!target_ifaces[i].subnet[0] && !target_ifaces[i].ip[0]) ||
-                        tr_wol_matches_subnet(lans, lan_n, target_ifaces[i].subnet, target_ifaces[i].ip);
-        if (!is_local) {
-            needs_relay = true;
-            break;
-        }
-    }
-
-    int64_t wake_deadline_ms = monotonic_ms() + TR_WOL_WAKE_DEADLINE_MS;
-    tr_wol_online_peer_t *online_peers = NULL;
-    size_t online_n = 0;
-
-    if (needs_relay) {
-        tr_ts_status_t ts = {0};
-        if (tr_tailscale_query(&ts, TR_TS_DEFAULT_HTTPS_PORT) == 0 && ts.peer_count > 0) {
-            const char **ids = (const char **)calloc(ts.peer_count * 3, sizeof(*ids));
-            const char **names = ids ? ids + ts.peer_count : NULL;
-            const char **dns_list = names ? names + ts.peer_count : NULL;
-            online_peers = (tr_wol_online_peer_t *)calloc(ts.peer_count, sizeof(*online_peers));
-            size_t cand_n = 0;
-            for (size_t i = 0; ids && online_peers && i < ts.peer_count; ++i) {
-                const tr_ts_peer_t *tp = &ts.peers[i];
-                if (tp->mullvad_exit_node || !tp->online || !tp->dns[0]) continue;
-                if (tp->os[0] && (strcasecmp(tp->os, "ios") == 0 || strcasecmp(tp->os, "android") == 0)) {
-                    continue;
-                }
-                ids[cand_n] = tp->id;
-                names[cand_n] = tp->hostname;
-                dns_list[cand_n] = tp->dns;
-                cand_n++;
-            }
-            if (cand_n > 0) {
-                int64_t probe_deadline = monotonic_ms() + (TR_WOL_WAKE_DEADLINE_MS / 2);
-                if (probe_deadline > wake_deadline_ms - 2500) {
-                    probe_deadline = wake_deadline_ms - 2500;
-                }
-                online_n = tr_wol_probe_online_peers_deadline(ids, names, dns_list, cand_n,
-                                                              probe_deadline,
-                                                              online_peers, ts.peer_count);
-            }
-            free(ids);
-        }
-        tr_ts_status_free(&ts);
-    }
-
-    tr_wol_wake_result_t wr;
-    tr_wol_wake_interfaces_deadline(target_ifaces, target_n, broadcast,
-                                    online_peers, online_n, local_name, lans, lan_n,
-                                    NULL, NULL, NULL, wake_deadline_ms, &wr);
-
-    tr_wol_online_free(online_peers, online_n);
-    free(online_peers);
-    free(target_ifaces);
-    tr_wol_cache_free(cached_list, cached_n);
-    free(cached_list);
-
-    if (!wr.ok) {
-        return tr_cli_fail(wr.error[0] ? wr.error : "Could not send Wake-on-LAN packet.");
-    }
-    printf("Wake packet sent via %s (%s).\n", wr.via, wr.mac);
+    printf("Wake packet sent via %s (%s).\n", local_name, norm_mac);
     return 0;
 }

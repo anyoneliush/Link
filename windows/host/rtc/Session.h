@@ -62,7 +62,7 @@ public:
     bool answer(const std::string& offer, const std::vector<std::string>& hostIps, bool audio,
                 std::string& sdpOut, std::string& errOut,
                 const std::string& codec = "", const std::string& preferredCodec = "",
-                bool direct = false, int hevcLevel = 0, int maxWidth = 0, int maxHeight = 0,
+                int hevcLevel = 0, int maxWidth = 0, int maxHeight = 0,
                 bool hdr = false);
     std::shared_ptr<StreamStats> stats = std::make_shared<StreamStats>();
     SessionDiag diagnostics() const;

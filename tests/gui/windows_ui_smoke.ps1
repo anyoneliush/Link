@@ -39,6 +39,7 @@ public static class WinGuiHarness {
     public const uint WM_LBUTTONUP = 0x0202;
     public const uint WM_MOUSEWHEEL = 0x020A;
     public const int VK_TAB = 0x09;
+    public const int VK_F5 = 0x74;
     public const int SW_RESTORE = 9;
     public const uint SMTO_ABORTIFHUNG = 0x0002;
 
@@ -419,17 +420,11 @@ public sealed class MockHostServer : IDisposable {
     public int DirectPort { get; set; }
     public int RotateCount { get; private set; }
     public int RequestCount { get; private set; }
-    public bool Online { get; set; }
-    public bool FailPeers { get; set; }
-    public int PeerCount { get; set; }
 
     public MockHostServer() {
         LaunchAtLogin = false;
         DirectEnabled = false;
         DirectPort = 7444;
-        Online = true;
-        FailPeers = false;
-        PeerCount = 2;
 
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
@@ -506,11 +501,11 @@ public sealed class MockHostServer : IDisposable {
                 lock (_lock) {
                     RequestCount++;
                     if (method == "GET" && path == "/api/status") {
-                        string urlVal = Online ? "https://smoke-pc.example.test:7443" : "";
                         string tok = "tok" + RotateCount;
                         string addrs = "[{\"label\":\"LAN (192.168.1.50)\",\"url\":\"http://192.168.1.50:" + DirectPort +
-                            "\",\"shareUrl\":\"http://192.168.1.50:" + DirectPort + "/?token=" + tok + "\"}]";
-                        json = "{\"name\":\"Smoke PC\",\"url\":\"" + urlVal + "\",\"networkError\":\"\"," +
+                            "\",\"shareUrl\":\"http://192.168.1.50:" + DirectPort + "/t/" + tok +
+                            "\",\"qrUrl\":\"HTTP://192.168.1.50:" + DirectPort + "/T/" + tok + "\"}]";
+                        json = "{\"name\":\"Smoke PC\"," +
                             "\"displays\":[{\"id\":\"disp0\",\"isVirtual\":false}],\"connections\":0," +
                             "\"launchAtLogin\":" + (LaunchAtLogin ? "true" : "false") + "," +
                             "\"remoteUnlock\":false," +
@@ -518,28 +513,6 @@ public sealed class MockHostServer : IDisposable {
                             "\"direct\":{\"enabled\":" + (DirectEnabled ? "true" : "false") + ",\"port\":" + DirectPort +
                             ",\"error\":\"\",\"addresses\":" + addrs + "}," +
                             "\"update\":{\"current\":\"1.2.1\",\"state\":\"idle\",\"available\":\"\",\"progress\":0}}";
-                    } else if (method == "GET" && path.StartsWith("/api/peers", StringComparison.Ordinal)) {
-                        extraHeaders = "X-Discovery-Complete: 1\r\n";
-                        if (FailPeers) {
-                            code = 503;
-                            json = "[]";
-                        } else {
-                            var sb = new StringBuilder();
-                            sb.Append('[');
-                            for (int i = 0; i < PeerCount; i++) {
-                                if (i > 0) sb.Append(',');
-                                if (i == 0) {
-                                    sb.Append("{\"name\":\"Studio Mac\",\"dns\":\"studio.example.test\",\"url\":\"https://studio.example.test:7443\",\"latencyMs\":4,\"networkPath\":\"direct\",\"deviceType\":\"laptop\",\"available\":true}");
-                                } else {
-                                    sb.Append("{\"name\":\"Desktop ").Append(i).Append("\",\"dns\":\"desktop").Append(i)
-                                      .Append(".example.test\",\"url\":\"https://desktop").Append(i)
-                                      .Append(".example.test:7443\",\"latencyMs\":").Append(8 + i)
-                                      .Append(",\"networkPath\":\"direct\",\"deviceType\":\"desktop\",\"available\":true}");
-                                }
-                            }
-                            sb.Append(']');
-                            json = sb.ToString();
-                        }
                     } else if (method == "POST") {
                         if (origin != expectedOrigin) {
                             code = 403;
@@ -703,8 +676,7 @@ try {
     $snap = Wait-Until -Label 'UIA controls ready' -TimeoutMs 5000 -Condition {
         $s = $uia.Snapshot($hwnd)
         if ($s.ContainsKey('Login') -and $s['Login'].Enabled -and
-            $s.ContainsKey('Copy') -and $s['Copy'].Enabled -and
-            $s.ContainsKey('Peer:studio.example.test')) {
+            $s.ContainsKey('DirToggle') -and $s.ContainsKey('DirPortPill')) {
             return $s
         }
         return $null
@@ -725,22 +697,10 @@ try {
         return (-not $server.LaunchAtLogin) -and $s.ContainsKey('Login') -and $s['Login'].Enabled -and $s['Login'].ToggleState -eq 0
     } | Out-Null
 
-    if (-not $uia.Invoke($hwnd, 'TabDirect')) { throw "UIA Invoke(TabDirect) failed" }
-    Wait-Until -Label 'Direct tab active' -TimeoutMs 4000 -Condition {
-        $s = $uia.Snapshot($hwnd)
-        return $s.ContainsKey('DirToggle') -and (-not $s.ContainsKey('Copy'))
-    } | Out-Null
-
     if (-not $uia.Toggle($hwnd, 'DirToggle')) { throw "UIA Toggle(DirToggle) failed" }
     Wait-Until -Label 'Direct enabled controls visible' -TimeoutMs 4000 -Condition {
         $s = $uia.Snapshot($hwnd)
         return $server.DirectEnabled -and $s.ContainsKey('DirCopyBtn') -and $s.ContainsKey('DirResetBtn') -and $s.ContainsKey('DirPortPill')
-    } | Out-Null
-
-    if (-not $uia.Invoke($hwnd, 'TabTailscale')) { throw "UIA Invoke(TabTailscale) failed" }
-    Wait-Until -Label 'Tailscale tab active' -TimeoutMs 4000 -Condition {
-        $s = $uia.Snapshot($hwnd)
-        return $s.ContainsKey('Copy') -and (-not $s.ContainsKey('DirToggle'))
     } | Out-Null
 
     [void][WinGuiHarness]::MoveWindow($hwnd, 80, 80, 520, 460, $true)
@@ -778,7 +738,6 @@ try {
         throw "Primary panel died after duplicate launch"
     }
 
-    if (-not $uia.Invoke($hwnd, 'TabDirect')) { throw "UIA Invoke(TabDirect) for leak check failed" }
     Wait-Until -Label 'DirPortPill ready for leak check' -TimeoutMs 4000 -Condition {
         $s = $uia.Snapshot($hwnd)
         return $s.ContainsKey('DirPortPill') -and $s['DirPortPill'].Enabled
@@ -869,7 +828,7 @@ try {
     $dpis = @(96, 120, 144, 192)
     $reopenCount = 0
     $seenActions = [System.Collections.Generic.HashSet[int]]::new()
-    $safeClickTargets = @('TabTailscale', 'TabDirect', 'Login', 'DirToggle', 'DirResetBtn')
+    $safeClickTargets = @('Login', 'DirToggle', 'DirResetBtn', 'DirCopyAiBtn')
 
     for ($i = 1; $i -le $FuzzActions; $i++) {
         $proc = $activeSession.Proc
@@ -893,8 +852,7 @@ try {
                 [void][WinGuiHarness]::SendThemeChanged($hwnd, 2000)
             }
             3 {
-                $tab = if ((& $nextRand 2) -eq 0) { 'TabDirect' } else { 'TabTailscale' }
-                [void]$uia.Invoke($hwnd, $tab)
+                [void][WinGuiHarness]::PostMessageW($hwnd, [WinGuiHarness]::WM_KEYDOWN, [IntPtr][WinGuiHarness]::VK_F5, [IntPtr]::Zero)
             }
             4 {
                 [void]$uia.Toggle($hwnd, 'Login')
@@ -940,11 +898,9 @@ try {
                 [void][WinGuiHarness]::PostMessageW($hwnd, [WinGuiHarness]::WM_KEYDOWN, [IntPtr][WinGuiHarness]::VK_TAB, [IntPtr]::Zero)
             }
             11 {
-                $server.Online = ((& $nextRand 5) -ne 0)
-                $server.PeerCount = & $nextRand 18
-                $server.FailPeers = ((& $nextRand 6) -eq 0)
-                $timerId = if ((& $nextRand 2) -eq 0) { 1 } else { 3 }
-                [void][WinGuiHarness]::PostMessageW($hwnd, [WinGuiHarness]::WM_TIMER, [IntPtr]$timerId, [IntPtr]::Zero)
+                $server.DirectEnabled = ((& $nextRand 5) -ne 0)
+                if ((& $nextRand 8) -eq 0) { $server.DirectPort = 7444 + (& $nextRand 5) }
+                [void][WinGuiHarness]::PostMessageW($hwnd, [WinGuiHarness]::WM_TIMER, [IntPtr]1, [IntPtr]::Zero)
             }
         }
         if ($i -eq 75 -or $i -eq 150) {

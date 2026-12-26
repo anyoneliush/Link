@@ -1,12 +1,18 @@
-#include "tr_panel_peer_actions.h"
+#include "tr_panel_internal.h"
+#include "host/tr_host.h"
 #include "host/tr_update.h"
-#include <time.h>
 #include "util/tr_hypr.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
 enum {
     TR_CLIP_OP_NONE = 0,
-    TR_CLIP_OP_SHARE_URL = 1,
     TR_CLIP_OP_DIRECT_URL = 2,
-    TR_CLIP_OP_PEER_URL = 3,
     TR_CLIP_OP_AI_COPY = 4,
     TR_CLIP_OP_AI_TERM = 5,
     TR_CLIP_TIMEOUT_MS = 2000,
@@ -37,8 +43,7 @@ static void panel_finalize_ai_fix(tr_wl_panel_t *p) {
     }
 }
 
-static void panel_track_clip_copy(tr_wl_panel_t *p, pid_t pid, int kind,
-                                  uint32_t gen, const char *peer_id) {
+static void panel_track_clip_copy(tr_wl_panel_t *p, pid_t pid, int kind, uint32_t gen) {
     if (!p || pid <= 0) return;
     int slot = -1;
     for (int i = 0; i < 4; ++i) {
@@ -76,16 +81,11 @@ static void panel_track_clip_copy(tr_wl_panel_t *p, pid_t pid, int kind,
     p->pending_clips[slot].pid = pid;
     p->pending_clips[slot].kind = kind;
     p->pending_clips[slot].gen = gen;
-    if (peer_id && peer_id[0]) {
-        snprintf(p->pending_clips[slot].peer_id, sizeof(p->pending_clips[slot].peer_id), "%s", peer_id);
-    } else {
-        p->pending_clips[slot].peer_id[0] = '\0';
-    }
     p->pending_clips[slot].deadline_ms = tr_panel_monotonic_ms() + TR_CLIP_TIMEOUT_MS;
 }
 
 static void panel_apply_clip_result(tr_wl_panel_t *p, int kind, uint32_t gen,
-                                    const char *peer_id, bool ok, int64_t now) {
+                                    bool ok, int64_t now) {
     if (kind == TR_CLIP_OP_AI_COPY || kind == TR_CLIP_OP_AI_TERM) {
         if (!p->pending_ai_fix.active || p->pending_ai_fix.gen != gen) return;
         if (kind == TR_CLIP_OP_AI_COPY) {
@@ -102,22 +102,9 @@ static void panel_apply_clip_result(tr_wl_panel_t *p, int kind, uint32_t gen,
         tr_panel_show_toast(p, "Clipboard copy failed", 2200);
         return;
     }
-    if (kind == TR_CLIP_OP_SHARE_URL) {
-        p->state.copied_until_ms = now + 1600;
-        p->dirty = true;
-    } else if (kind == TR_CLIP_OP_DIRECT_URL) {
+    if (kind == TR_CLIP_OP_DIRECT_URL) {
         p->state.direct_copied_until_ms = now + 1600;
         p->dirty = true;
-    } else if (kind == TR_CLIP_OP_PEER_URL) {
-        if (peer_id && peer_id[0]) {
-            for (size_t i = 0; i < p->state.peer_count; ++i) {
-                if (strcmp(p->state.peers[i].id, peer_id) == 0) {
-                    p->state.peers[i].copied_until_ms = now + 1600;
-                    p->dirty = true;
-                    break;
-                }
-            }
-        }
     }
 }
 
@@ -134,12 +121,9 @@ void tr_panel_poll_pending_clips(tr_wl_panel_t *p, int64_t now, bool *any_pendin
                 while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
                 int kind = p->pending_clips[i].kind;
                 uint32_t gen = p->pending_clips[i].gen;
-                char peer_id[128];
-                snprintf(peer_id, sizeof(peer_id), "%s", p->pending_clips[i].peer_id);
                 p->pending_clips[i].pid = -1;
                 p->pending_clips[i].kind = TR_CLIP_OP_NONE;
-                p->pending_clips[i].peer_id[0] = '\0';
-                panel_apply_clip_result(p, kind, gen, peer_id, false, now);
+                panel_apply_clip_result(p, kind, gen, false, now);
             } else if (any_pending) {
                 *any_pending = true;
             }
@@ -153,12 +137,9 @@ void tr_panel_poll_pending_clips(tr_wl_panel_t *p, int64_t now, bool *any_pendin
         bool ok = (r == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
         int kind = p->pending_clips[i].kind;
         uint32_t gen = p->pending_clips[i].gen;
-        char peer_id[128];
-        snprintf(peer_id, sizeof(peer_id), "%s", p->pending_clips[i].peer_id);
         p->pending_clips[i].pid = -1;
         p->pending_clips[i].kind = TR_CLIP_OP_NONE;
-        p->pending_clips[i].peer_id[0] = '\0';
-        panel_apply_clip_result(p, kind, gen, peer_id, ok, now);
+        panel_apply_clip_result(p, kind, gen, ok, now);
     }
 }
 
@@ -181,18 +162,14 @@ static void action_ai_fix(tr_wl_panel_t *p) {
     const char *platform_label = p->theme.detected ? "Linux/Omarchy"
                                : tr_hypr_detect()  ? "Linux/Hyprland"
                                                    : "Linux/Wayland";
-    const char *ts_status = p->state.network_error[0] ? p->state.network_error
-                          : p->state.url[0]           ? p->state.url
-                                                      : "not connected";
     char prompt[1024];
     snprintf(prompt, sizeof(prompt),
              "Help me troubleshoot TailRemote on %s (host: %s). "
-             "Status: Tailscale=%s; tailremote host=%s%s%s. "
-             "Please help get Tailscale (tailscale up / serve), hardware video encoding "
+             "tailremote host=%s%s%s. "
+             "Please help get Direct Network (LAN / VPN), hardware video encoding "
              "(NVENC / VA-API), and Wayland screen capture working cleanly.",
              platform_label,
              p->state.hostname[0] ? p->state.hostname : "linux-host",
-             ts_status,
              p->state.host_running ? "reachable" : "not reachable",
              p->state.direct_error[0] ? "; directError=" : "",
              p->state.direct_error[0] ? p->state.direct_error : "");
@@ -216,23 +193,10 @@ static void action_ai_fix(tr_wl_panel_t *p) {
     snprintf(p->pending_ai_fix.cli, sizeof(p->pending_ai_fix.cli), "%s", cli);
 
     if (copy_pid > 0) {
-        panel_track_clip_copy(p, copy_pid, TR_CLIP_OP_AI_COPY, gen, NULL);
+        panel_track_clip_copy(p, copy_pid, TR_CLIP_OP_AI_COPY, gen);
     }
     if (helper_pid > 0) {
-        panel_track_clip_copy(p, helper_pid, TR_CLIP_OP_AI_TERM, gen, NULL);
-    }
-}
-
-void tr_panel_action_copy_url(tr_wl_panel_t *p) {
-    if (!p->state.url[0]) {
-        tr_panel_show_toast(p, "No Share URL available", 1800);
-        return;
-    }
-    pid_t pid = tr_omarchy_copy_text_spawn(p->state.url);
-    if (pid > 0) {
-        panel_track_clip_copy(p, pid, TR_CLIP_OP_SHARE_URL, 0, NULL);
-    } else {
-        tr_panel_show_toast(p, "Install wl-clipboard to copy", 2200);
+        panel_track_clip_copy(p, helper_pid, TR_CLIP_OP_AI_TERM, gen);
     }
 }
 
@@ -243,7 +207,7 @@ void tr_panel_action_copy_direct_url(tr_wl_panel_t *p) {
     }
     pid_t pid = tr_omarchy_copy_text_spawn(p->state.direct_url);
     if (pid > 0) {
-        panel_track_clip_copy(p, pid, TR_CLIP_OP_DIRECT_URL, 0, NULL);
+        panel_track_clip_copy(p, pid, TR_CLIP_OP_DIRECT_URL, 0);
     } else {
         tr_panel_show_toast(p, "Install wl-clipboard to copy", 2200);
     }
@@ -278,7 +242,7 @@ static void action_toggle_direct(tr_wl_panel_t *p) {
         return;
     }
     if (p->state.direct_enabled && p->state.direct_addr_count == 0) {
-        p->state.direct_addr_count = tr_tailscale_local_ipv4s(p->state.direct_addrs, 8);
+        p->state.direct_addr_count = tr_host_local_ipv4s(p->state.direct_addrs, 8);
     }
     tr_panel_invalidate_refresh(p);
     tr_panel_update_direct_url_and_qr(&p->state);
@@ -300,7 +264,7 @@ void tr_panel_action_commit_port_edit(tr_wl_panel_t *p) {
     if (!p->state.port_buf[0] || !end || *end != '\0' ||
         !tr_settings_is_valid_direct_port((int)val, p->state.host_port)) {
         p->state.port_err = true;
-        tr_panel_show_toast(p, "Port must be 1024-65535 (not 7443/17581)", 2400);
+        tr_panel_show_toast(p, "Port must be 1024-65535 and not the local control port", 2400);
         return;
     }
     uint16_t cur = p->state.direct_port ? p->state.direct_port : TR_DIRECT_DEFAULT_PORT;
@@ -582,18 +546,6 @@ static void action_run_update(tr_wl_panel_t *p, bool show_sheet) {
     }
 }
 
-static void action_peer_copy_url(tr_wl_panel_t *p, int idx) {
-    if (idx < 0 || (size_t)idx >= p->state.peer_count) return;
-    tr_panel_peer_t *peer = &p->state.peers[idx];
-    if (!peer->url[0]) return;
-    pid_t pid = tr_omarchy_copy_text_spawn(peer->url);
-    if (pid > 0) {
-        panel_track_clip_copy(p, pid, TR_CLIP_OP_PEER_URL, 0, peer->id);
-    } else {
-        tr_panel_show_toast(p, "Install wl-clipboard to copy", 2200);
-    }
-}
-
 void tr_panel_handle_click(tr_wl_panel_t *p, tr_hit_t hit) {
     if (p->state.port_editing && hit.kind != TR_HIT_DIRECT_PORT) {
         p->state.port_editing = false;
@@ -603,27 +555,6 @@ void tr_panel_handle_click(tr_wl_panel_t *p, tr_hit_t hit) {
     switch (hit.kind) {
     case TR_HIT_CLOSE_BTN:
         p->running = false;
-        break;
-    case TR_HIT_TAB_TAILSCALE:
-        if (p->state.share_tab != TR_TAB_TAILSCALE) {
-            p->state.share_tab = TR_TAB_TAILSCALE;
-            if (p->cfg.fuzz_steps == 0) (void)tr_settings_save_share_tab_is_direct(false);
-            tr_panel_relayout(p);
-        }
-        break;
-    case TR_HIT_TAB_DIRECT:
-        if (p->state.share_tab != TR_TAB_DIRECT) {
-            p->state.share_tab = TR_TAB_DIRECT;
-            if (p->cfg.fuzz_steps == 0) (void)tr_settings_save_share_tab_is_direct(true);
-            tr_panel_relayout(p);
-        }
-        break;
-    case TR_HIT_COPY_BTN:
-    case TR_HIT_QR_BADGE:
-        tr_panel_action_copy_url(p);
-        break;
-    case TR_HIT_GET_TAILSCALE:
-        tr_panel_open_default_browser("https://tailscale.com/download/linux");
         break;
     case TR_HIT_AI_FIX:
         action_ai_fix(p);
@@ -670,13 +601,6 @@ void tr_panel_handle_click(tr_wl_panel_t *p, tr_hit_t hit) {
     }
     case TR_HIT_LAUNCH_LOGIN:
         action_toggle_launch_at_login(p);
-        break;
-    case TR_HIT_PEER_NAME:
-        action_peer_copy_url(p, hit.peer_index);
-        break;
-    case TR_HIT_PEER_ACTION:
-    case TR_HIT_PEER_ROW:
-        tr_panel_action_peer_click(p, hit.peer_index);
         break;
     default:
         break;

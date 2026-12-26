@@ -168,11 +168,6 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         tailrtc_stats_t rstats;
         memset(&rstats, 0, sizeof(rstats));
         if (s->rtc) tailrtc_get_stats(s->rtc, &rstats);
-        char npath[96] = {0};
-        if (!s->direct) {
-            tr_tailscale_peer_network_path(&host->ts, s->owner, npath, sizeof(npath));
-        }
-
         char backend[sizeof(s->backend)];
         char last_error[sizeof(s->last_error)];
         uint32_t frame_width = 0;
@@ -212,7 +207,6 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         tr_jb_kv_double(&jb, "totalEncodeTime", total_encode_sec);
         tr_jb_kv_bool(&jb, "hdr", hdr);
         tr_jb_kv_str(&jb, "error", last_error);
-        if (npath[0]) tr_jb_kv_str(&jb, "networkPath", npath);
         tr_jb_obj_end(&jb);
         pthread_mutex_unlock(&host->mu);
 

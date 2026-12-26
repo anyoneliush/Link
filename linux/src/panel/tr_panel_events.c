@@ -21,7 +21,7 @@ static bool hit_is_interactive(tr_hit_t h) {
 }
 
 static bool hit_equal(tr_hit_t a, tr_hit_t b) {
-    return a.kind == b.kind && a.peer_index == b.peer_index;
+    return a.kind == b.kind;
 }
 
 static int desired_cursor_scale(const tr_wl_panel_t *p) {
@@ -222,10 +222,10 @@ static void on_xdg_surface_configure(void *data, struct xdg_surface *surface, ui
             p->state.server_decorations = ssd;
             if (ssd) {
                 if (p->hovered.kind == TR_HIT_CLOSE_BTN || p->hovered.kind == TR_HIT_HEADER_DRAG) {
-                    p->hovered = (tr_hit_t){ TR_HIT_NONE, -1 };
+                    p->hovered = (tr_hit_t){ TR_HIT_NONE };
                 }
                 if (p->pressed.kind == TR_HIT_CLOSE_BTN || p->pressed.kind == TR_HIT_HEADER_DRAG) {
-                    p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
+                    p->pressed = (tr_hit_t){ TR_HIT_NONE };
                 }
             }
             tr_panel_relayout(p);
@@ -447,8 +447,8 @@ static void on_pointer_leave(void *data, struct wl_pointer *pointer, uint32_t se
     tr_wl_panel_t *p = (tr_wl_panel_t *)data;
     p->ptr_inside = false;
     p->scroll_dragging = false;
-    p->hovered = (tr_hit_t){ TR_HIT_NONE, -1 };
-    p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
+    p->hovered = (tr_hit_t){ TR_HIT_NONE };
+    p->pressed = (tr_hit_t){ TR_HIT_NONE };
     p->dirty = true;
 }
 
@@ -492,7 +492,7 @@ static void on_pointer_button(void *data, struct wl_pointer *pointer, uint32_t s
             p->scroll_dragging = true;
             p->scroll_drag_offset = p->ptr_y >= thumb.y && p->ptr_y <= thumb.y + thumb.h
                 ? p->ptr_y - thumb.y : thumb.h * 0.5;
-            p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
+            p->pressed = (tr_hit_t){ TR_HIT_NONE };
             drag_scrollbar(p);
             return;
         }
@@ -501,7 +501,7 @@ static void on_pointer_button(void *data, struct wl_pointer *pointer, uint32_t s
             xdg_toplevel_move(p->xdg_toplevel, p->seat, serial);
             return;
         }
-        p->focused = (tr_hit_t){ TR_HIT_NONE, -1 };
+        p->focused = (tr_hit_t){ TR_HIT_NONE };
         p->pressed = h;
         p->dirty = true;
     } else if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
@@ -512,7 +512,7 @@ static void on_pointer_button(void *data, struct wl_pointer *pointer, uint32_t s
         }
         tr_hit_t h = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
         tr_hit_t was = p->pressed;
-        p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
+        p->pressed = (tr_hit_t){ TR_HIT_NONE };
         if (hit_equal(h, was) && h.kind != TR_HIT_NONE) {
             tr_panel_handle_click(p, h);
         }
@@ -650,11 +650,7 @@ static void on_keyboard_key(void *data, struct wl_keyboard *kbd, uint32_t serial
             p->running = false;
         }
     } else if (key == TR_KEY_C && ctrl_or_super) {
-        if (p->state.share_tab == TR_TAB_DIRECT) {
-            tr_panel_action_copy_direct_url(p);
-        } else {
-            tr_panel_action_copy_url(p);
-        }
+        tr_panel_action_copy_direct_url(p);
     } else if (key == TR_KEY_Q && ctrl_or_super) {
         p->running = false;
     } else if (key == TR_KEY_F5 || (key == TR_KEY_R && ctrl_or_super)) {
@@ -663,10 +659,9 @@ static void on_keyboard_key(void *data, struct wl_keyboard *kbd, uint32_t serial
             tr_panel_relayout(p);
         } else {
             tr_panel_start_refresh_async(p);
-            tr_panel_start_peer_probe_async(p);
         }
         p->last_refresh_ms = tr_panel_monotonic_ms();
-        tr_panel_show_toast(p, "Devices refreshed", 1400);
+        tr_panel_show_toast(p, "Status refreshed", 1400);
     }
 }
 

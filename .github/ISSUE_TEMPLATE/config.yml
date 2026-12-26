@@ -2,4 +2,4 @@ blank_issues_enabled: true
 contact_links:
   - name: Documentation & FAQ
     url: https://tailremote.com/docs
-    about: Setup guides, troubleshooting, and Tailscale / LAN configuration
+    about: Setup guides, troubleshooting, and LAN / VPN configuration

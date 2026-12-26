@@ -1,17 +1,9 @@
 import { api } from './api.js';
-import { copyTextToClipboard } from './clipboard-data.js';
 import { t } from './i18n.js';
 import { canSwapCtrlCmd } from './input.js';
 
 export function formatNetworkPath(path) {
-  if (!path) return '';
-  if (path === 'direct') return 'Direct';
-  if (path === 'peer-relay') return 'Peer relay';
-  if (path.startsWith('relay:')) {
-    const region = path.slice(6).trim();
-    return region ? 'DERP (' + region + ')' : 'DERP';
-  }
-  return '';
+  return path === 'direct' ? 'Direct' : '';
 }
 
 export function el(tag, text, css) {
@@ -125,86 +117,17 @@ export function renderStreamPanel({
   const sender = reading('Host Encoder');
   const receiver = reading('Browser Decoder');
   const network = reading('Connection');
-  const relayFixRow = el('dd', null, 'relay-fix-row');
-  relayFixRow.hidden = true;
-  const relayFixBtn = el('button', t('panel.relayFixAction'), 'relay-fix-btn');
-  relayFixBtn.type = 'button';
-  let relayCopyTimer = null;
   let stopStats = null;
   let previousSession, previousSender, previousReceiver, samplingSender;
-  let lastNetworkPath = '';
   let lastRttText = '';
   let lastMbpsText = '';
 
-  relayFixBtn.onclick = async () => {
-    const path = formatNetworkPath(lastNetworkPath) || 'DERP';
-    const detail = lastRttText ? ' (' + lastRttText + ')' : '';
-    const host = getHost().name || 'this host';
-    const prompt = t('panel.relayFixPrompt', { path, detail, host });
-    await copyTextToClipboard(prompt);
-    relayFixBtn.textContent = t('panel.relayFixCopied');
-    clearTimeout(relayCopyTimer);
-    relayCopyTimer = setTimeout(() => {
-      relayCopyTimer = null;
-      relayFixBtn.textContent = t('panel.relayFixAction');
-    }, 1800);
-  };
-  relayFixRow.append(relayFixBtn);
-  readings.append(relayFixRow);
   details.append(readings);
   content.append(details);
 
-  const wakeablePeers = getHost()?.wakeablePeers;
-  if (Array.isArray(wakeablePeers) && wakeablePeers.length > 0) {
-    const wolSection = el('div', null, 'wolSection');
-    wolSection.append(el('div', t('wol.section'), 'wolTitle'));
-    const wolList = el('div', null, 'wolList');
-    const formatLastSeen = (raw) => {
-      if (!raw || typeof raw !== 'string') return '';
-      const ts = Date.parse(raw);
-      if (!Number.isFinite(ts) || new Date(ts).getUTCFullYear() < 2000) return '';
-      const elapsed = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-      if (elapsed < 60) return t('time.justNow');
-      if (elapsed < 3600) return t('time.minAgo', { n: Math.floor(elapsed / 60) });
-      if (elapsed < 86400) return t('time.hourAgo', { n: Math.floor(elapsed / 3600) });
-      return t('time.dayAgo', { n: Math.floor(elapsed / 86400) });
-    };
-    for (const peer of wakeablePeers) {
-      if (!peer?.mac) continue;
-      const row = el('div', null, 'wolRow');
-      const info = el('div', null, 'wolInfo');
-      const rel = formatLastSeen(peer.lastSeen);
-      const meta = rel ? `${t('wol.offline')} · ${rel}` : t('wol.offline');
-      info.append(el('span', peer.name || peer.mac, 'wolName'), el('span', meta, 'wolMeta'));
-      const btn = el('button', t('wol.wake'), 'wolBtn');
-      btn.type = 'button';
-      btn.onclick = async () => {
-        btn.disabled = true;
-        try {
-          const payload = { mac: peer.mac };
-          if (peer.broadcast) payload.broadcast = peer.broadcast;
-          const res = await api('/api/wake', 'POST', payload);
-          const via = res?.via || getHost()?.name || '';
-          if (showToast) showToast(t('wol.sentVia', { host: via }), 4000);
-        } catch (error) {
-          if (showToast) showToast(error?.message || t('wol.failed'), 5000);
-        } finally {
-          btn.disabled = false;
-        }
-      };
-      row.append(info, btn);
-      wolList.append(row);
-    }
-    if (wolList.childElementCount > 0) {
-      wolSection.append(wolList);
-      content.append(wolSection);
-    }
-  }
-
   const join = (...values) => values.filter(Boolean).join(' · ');
   const renderNetwork = () => {
-    network.textContent = join(formatNetworkPath(lastNetworkPath), lastRttText, lastMbpsText) || 'Waiting for network…';
-    relayFixRow.hidden = !lastNetworkPath.startsWith('relay:');
+    network.textContent = join(lastRttText, lastMbpsText) || 'Waiting for network…';
   };
   const isVisible = (session) =>
     document.visibilityState === 'visible' &&
@@ -239,7 +162,6 @@ export function renderStreamPanel({
           'framesEncoded',
           previousSender,
         ) || 'Waiting for encoder…';
-      lastNetworkPath = record.networkPath || '';
       renderNetwork();
       previousSender = record;
     } catch (error) {
@@ -282,7 +204,7 @@ export function renderStreamPanel({
     if (session === previousSession) return;
     previousSession = session;
     previousReceiver = previousSender = null;
-    lastNetworkPath = lastRttText = lastMbpsText = '';
+    lastRttText = lastMbpsText = '';
   };
   const onStatsTick = (session, report, error) => {
     if (!session?.id || !isVisible(session)) return;
@@ -320,8 +242,6 @@ export function renderStreamPanel({
     dispose() {
       stopStats?.();
       stopStats = null;
-      clearTimeout(relayCopyTimer);
-      relayCopyTimer = null;
     },
   };
 }

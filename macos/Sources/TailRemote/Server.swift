@@ -84,8 +84,6 @@ actor HostHTTPServer {
     typealias Handler = @Sendable (HostRequest) async throws -> HostResponse
     typealias UploadCreator = @Sendable (String, String, String?, String?, Bool, String?) async throws -> (url: URL, handle: FileHandle?, relativePath: String, releaseLease: (@Sendable () -> Void)?)
     typealias DownloadLookup = @Sendable (String) async -> (url: URL, name: String)?
-    typealias TailscaleProxyVerifier = @Sendable (_ clientIP: String, _ clientPort: UInt16, _ serverPort: UInt16) -> Bool
-
     private let listener: TailHTTPServer
     private let pacer: HTTPTransferPacer
     private var directListener: TailHTTPServer?
@@ -101,14 +99,10 @@ actor HostHTTPServer {
     private let createUpload: UploadCreator
     private let downloadLookup: DownloadLookup
     private let appleTouchIconProvider: (@Sendable () -> Data?)?
-    private let tailscaleProxyVerifier: TailscaleProxyVerifier
     nonisolated let localKey: String
     private let localKeyURL: URL?
     private var persistedLocalKey = false
     private var stopped = false
-    private var remoteOrigin: String?
-    private var remoteAvailable = false
-
     /// Thread-safe lazily-cached 180×180 PNG rendered once from `TailRemote.icns` in the app bundle.
     static let cachedAppleTouchIconPNG: Data? = {
         guard let url = Bundle.main.url(forResource: "TailRemote", withExtension: "icns") else {
@@ -148,15 +142,12 @@ actor HostHTTPServer {
 
     init(
         webRoot: URL,
-        port: UInt16 = TSAccess.localPort,
+        port: UInt16 = DirectNetworkConfig.localAPIPort,
         handler: @escaping Handler,
         createUpload: @escaping UploadCreator,
         downloadLookup: @escaping DownloadLookup,
         appleTouchIconProvider: (@Sendable () -> Data?)? = nil,
         pacer: HTTPTransferPacer = .shared,
-        tailscaleProxyVerifier: @escaping TailscaleProxyVerifier = {
-            TailscaleProxyPeer.isTrustedLoopbackProxy(clientIP: $0, clientPort: $1, serverPort: $2)
-        },
         localKey: String = LocalKeyStore.generateKey(),
         localKeyURL: URL? = nil
     ) {
@@ -167,27 +158,12 @@ actor HostHTTPServer {
         self.createUpload = createUpload
         self.downloadLookup = downloadLookup
         self.appleTouchIconProvider = appleTouchIconProvider
-        self.tailscaleProxyVerifier = tailscaleProxyVerifier
         self.localKey = localKey
         self.localKeyURL = localKeyURL
     }
 
-    func setRemoteURL(_ url: URL?) {
-        remoteOrigin = url?.absoluteString
-        remoteAvailable = url != nil
-        syncAdvertiser()
-    }
-
-    func markRemoteUnavailable() {
-        remoteAvailable = false
-        syncAdvertiser()
-    }
-
     private func syncAdvertiser() {
-        directAdvertiser.sync(
-            remoteURL: remoteAvailable ? remoteOrigin : nil,
-            directPort: directConfig.enabled ? directBoundPort : nil
-        )
+        directAdvertiser.sync(directPort: directConfig.enabled ? directBoundPort : nil)
     }
     func waitUntilListening() async throws { try await listener.waitUntilListening() }
 
@@ -201,8 +177,6 @@ actor HostHTTPServer {
         stopped = true
         directGeneration &+= 1
         directConfig.enabled = false
-        remoteOrigin = nil
-        remoteAvailable = false
         await stopDirect()
         await listener.stop()
         if persistedLocalKey, let localKeyURL {
@@ -312,43 +286,24 @@ actor HostHTTPServer {
         task?.cancel()
     }
 
-    // MARK: - Loopback & Tailscale Serve Handler
+    // MARK: - Loopback API Handler
 
     private func httpResponse(to request: HTTPRequest) async -> HostResponse {
         let headers = request.headers
-        // Serve passes the original authority. Never accept a public Funnel request.
-        guard headers["tailscale-funnel-request"] == nil,
-              let host = headers["host"] else {
+        guard let host = headers["host"] else {
             return .error("Private connection required.", status: 403)
         }
         let boundPort = await listeningPort
         let localAuthority = boundPort.map { "127.0.0.1:\($0)" }
-        let localSecretOk = !localKey.isEmpty
+        let local = host == localAuthority
+            && headers["x-forwarded-for"] == nil
+            && !localKey.isEmpty
             && headers["x-tailremote-local"].map { DirectNetworkConfig.constantTimeEqual($0, localKey) } == true
-        let local = host == localAuthority && headers["x-forwarded-for"] == nil && localSecretOk
-        let origin = (local ? "http://" : "https://") + host
-        let isVerifiedRemote = !local
-            && origin == remoteOrigin
-            && headers["x-forwarded-for"] != nil
-            && boundPort.map { tailscaleProxyVerifier(request.clientIP, request.clientPort, $0) } == true
-        guard local || isVerifiedRemote else {
+        guard local else {
             return .error("Unknown host.", status: 403)
         }
-        if !local && !remoteAvailable {
-            if request.path.hasPrefix("/api/") && request.method != "GET",
-               !originMatches(headers["origin"], expected: origin) {
-                return .error("Open this action from TailRemote.", status: 403)
-            }
-            return .error(
-                TSAccess.AccessError.reconnecting.errorDescription ?? "Tailscale is reconnecting...",
-                status: 503,
-                extraHeaders: ["Retry-After": "5"]
-            )
-        }
-
-        let clientIP = headers["x-forwarded-for"]?.split(separator: ",").last?
-            .trimmingCharacters(in: .whitespaces)
-        return await response(to: request, local: local, direct: false, origin: origin, clientIP: clientIP, hostHeader: host)
+        let origin = "http://" + host
+        return await response(to: request, local: true, direct: false, origin: origin, clientIP: nil, hostHeader: host)
     }
 
     func originMatches(_ actual: String?, expected: String) -> Bool {
