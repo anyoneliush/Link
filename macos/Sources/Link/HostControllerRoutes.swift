@@ -60,6 +60,7 @@ extension HostController {
         var status: [String: Any] = [
             "name": deviceName,
             "platform": "macos",
+            "clientId": SettingsStore.loadClientID(),
             "sameDevice": isSameDeviceRequest(req),
             "displayError": displayError as Any,
             "screenRecording": system.screenRecording,

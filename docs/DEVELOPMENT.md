@@ -60,11 +60,13 @@ Outputs are written to `macos/dist/` as `Link-<version>-<arch>.dmg`, `.zip`, and
 ```sh
 lk status
 lk ls --json --timeout 3
-lk cc <client|host:port|url> --print
-lk wkc <client|mac>
+lk cc <client-id|name|host:port|url> --print
+lk wkc <client-id|name|mac>
 ```
 
-`lk ls` uses Bonjour/mDNS (`_link._tcp`, plus legacy `_tailremote._tcp` service entries during migration) and caches LAN wake data for `lk wkc`. Access codes are never advertised. `lk cc` only opens or prints the URL; authentication is not yet specified and remains in the browser/login flow. `lk wkc` sends a magic packet by cached/discovered client name or by MAC.
+Each device persists a random 8-hex-character `clientId` in `settings.json`. It is printed by `lk status`, advertised in the `id` mDNS TXT field, cached with wake data, and accepted by `lk cc`/`lk wkc`.
+
+`lk ls` uses Bonjour/mDNS (`_link._tcp`, plus legacy `_tailremote._tcp` service entries during migration) and caches LAN wake data for `lk wkc`. Access codes are never advertised. `lk cc` only opens or prints the URL; authentication is not yet specified and remains in the browser/login flow. `lk wkc` sends a magic packet by cached/discovered client ID, name, or by MAC. Bare `lk` exits after reporting status when Link is already running, and otherwise follows the normal GUI launch path.
 
 ## End-to-end tests
 

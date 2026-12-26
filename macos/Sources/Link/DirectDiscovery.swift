@@ -9,6 +9,7 @@ struct DiscoveredLinkHost: Equatable, Sendable {
     let advertisedURL: String?
     let mac: String?
     let broadcast: String?
+    let clientID: String?
 
     var host: String { hosts.first ?? "" }
     var displayURL: String {
@@ -113,7 +114,8 @@ final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDe
             serviceType: serviceType,
             advertisedURL: advertised,
             mac: txt["mac"].flatMap { WakeOnLAN.normalizeMAC($0) },
-            broadcast: txt["broadcast"].flatMap { WakeOnLAN.isValidBroadcastIPv4($0) ? $0 : nil }
+            broadcast: txt["broadcast"].flatMap { WakeOnLAN.isValidBroadcastIPv4($0) ? $0 : nil },
+            clientID: ClientIdentity.normalize(txt["id"])
         )
         if !results.contains(result) { results.append(result) }
         removeResolving(sender)
@@ -145,6 +147,7 @@ final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDe
 }
 
 struct WakeClientRecord: Codable, Equatable {
+    let clientID: String?
     let name: String
     let host: String
     let port: Int
@@ -177,6 +180,7 @@ enum WakeClientCache {
         let fresh = hosts.compactMap { item -> WakeClientRecord? in
             guard let mac = item.mac else { return nil }
             return WakeClientRecord(
+                clientID: item.clientID,
                 name: item.name,
                 host: item.host,
                 port: item.port,
@@ -188,7 +192,8 @@ enum WakeClientCache {
         var records = load()
         for item in fresh {
             records.removeAll {
-                $0.name.caseInsensitiveCompare(item.name) == .orderedSame
+                (item.clientID != nil && $0.clientID?.caseInsensitiveCompare(item.clientID!) == .orderedSame)
+                    || $0.name.caseInsensitiveCompare(item.name) == .orderedSame
                     || $0.mac.caseInsensitiveCompare(item.mac) == .orderedSame
             }
             records.append(item)
@@ -199,7 +204,8 @@ enum WakeClientCache {
     static func find(_ query: String) -> WakeClientRecord? {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return load().first {
-            $0.name.caseInsensitiveCompare(needle) == .orderedSame
+            ($0.clientID?.caseInsensitiveCompare(needle) == .orderedSame)
+                || $0.name.caseInsensitiveCompare(needle) == .orderedSame
                 || $0.host.caseInsensitiveCompare(needle) == .orderedSame
                 || $0.mac.caseInsensitiveCompare(needle) == .orderedSame
         }

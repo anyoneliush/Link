@@ -25,7 +25,8 @@ This repository is a **Direct-only fork** of Link. The native host on macOS, Win
 ## Handoff
 
 - Show `lk status` or the app's LAN / VPN card. It lists one Direct URL per active interface; use an address reachable from the viewer's network.
-- List nearby Link clients with `lk ls [--json]`, then open a connection with `lk cc <client>` (or `lk cc host:port`). `cc` does not embed authentication; enter the access code in the opened browser page. Use `lk cc <client> --print` to print the URL only. Wake a previously listed or discovered client with `lk wkc <client>`; a raw MAC is also accepted.
+- Each device has a stable 8-character hexadecimal client ID shown by `lk status` and in the first column of `lk ls`. List nearby Link clients with `lk ls [--json]`, then open a connection with `lk cc <client-id>` (name and host:port also work). `cc` does not embed authentication; enter the access code in the opened browser page. Use `lk cc <client-id> --print` to print the URL only. Wake a previously listed or discovered client with `lk wkc <client-id>` (name or raw MAC also work).
+- Running bare `lk` reports status and exits when Link is already running; it only launches the GUI when no instance is running.
 - Review the screen from the host if possible. If browser ICE stalls, make sure the viewer can reach the host's overlay address and that host firewall rules allow TCP `7444` plus the ephemeral WebRTC UDP traffic.
 - Rotate the Direct token from the Link app/Web UI if a share URL may have leaked.
 - Optional Remote Unlock is separate from Direct networking; only enable it with a properly signed/installed build and the user's approval.
@@ -46,6 +47,6 @@ lk start
 lk status
 lk stop
 lk ls [--json] [--timeout N]
-lk cc <client|host[:port]|url> [--print]
-lk wkc <client|mac>
+lk cc <client-id|name|host[:port]|url> [--print]
+lk wkc <client-id|name|mac>
 ```

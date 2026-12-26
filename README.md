@@ -27,6 +27,7 @@ Direct Network uses plain HTTP. **Never expose the Direct port to the public int
 Local service management:
 
 ```sh
+lk                         # Running: print status without opening GUI; stopped: launch Link GUI
 lk start [--headless]      # Start the local host and print status
 lk stop                    # Stop the local host
 lk restart                 # Restart the local host
@@ -37,11 +38,13 @@ Remote discovery and connection:
 
 ```sh
 lk ls [--json] [--timeout 5]
-lk cc <client|host[:port]|url> [--print] [--port N]
-lk wkc <client|mac>        # wkc = wake client
+lk cc <client-id|name|host[:port]|url> [--print] [--port N]
+lk wkc <client-id|name|mac>   # wkc = wake client
 ```
 
-`lk ls` browses `_link._tcp` (plus the legacy `_tailremote._tcp` during migration) with Bonjour/mDNS and shows each client's name, address, and LAN wake MAC. It caches wake-capable clients locally so `lk wkc <client>` can work after they go offline. Access authentication is intentionally left open: `lk cc` opens the plain connection URL in the browser (or prints it with `--print`) and does not embed an access code. A full URL can still be passed to `lk cc` if the caller already has one. `lk wkc` accepts a cached/discovered client name or a MAC address and sends a LAN Wake-on-LAN magic packet. Direct Network configuration, virtual displays, and updates remain in the Link app/Web UI; they are not part of the minimal `lk` CLI.
+Each Link device creates a stable 8-character hexadecimal **client ID** (`clientId`, stored once in `settings.json`). `lk status` prints the local ID; `lk ls` shows it as the first column (`ID  CLIENT  ADDRESS  MAC`), and `--json` includes `"id"`.
+
+`lk ls` browses `_link._tcp` (plus the legacy `_tailremote._tcp` during migration) with Bonjour/mDNS and shows each client's ID, name, address, and LAN wake MAC. It caches wake-capable clients locally so `lk wkc <client-id|name>` can work after they go offline. Access authentication is intentionally left open: `lk cc` opens the plain connection URL in the browser (or prints it with `--print`) and does not embed an access code. A full URL can still be passed to `lk cc` if the caller already has one. `lk wkc` accepts a cached/discovered client ID or name, or a raw MAC address, and sends a LAN Wake-on-LAN magic packet. Direct Network configuration, virtual displays, and updates remain in the Link app/Web UI; they are not part of the minimal `lk` CLI.
 
 ## Build from source
 

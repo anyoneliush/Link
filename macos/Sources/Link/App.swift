@@ -13,7 +13,7 @@ enum LinkApp {
             LinkCLI.run(CommandLine.arguments)
         }
         if CommandLine.arguments.count == 1 {
-            LinkCLI.activateExistingIfRunning()
+            LinkCLI.exitIfAlreadyRunning()
         }
         PlatformStatusCache.shared.invalidate()
         let app = NSApplication.shared

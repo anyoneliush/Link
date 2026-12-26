@@ -401,6 +401,31 @@ private func writeAtomicPrivateFile(_ data: Data, to url: URL) throws {
     }
 }
 
+enum ClientIdentity {
+    static let length = 8
+
+    static func normalize(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard value.utf8.count == length,
+              value.utf8.allSatisfy({ ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }) else { return nil }
+        return value
+    }
+
+    static func isValid(_ raw: String?) -> Bool { normalize(raw) != nil }
+
+    static func generate() -> String {
+        var bytes = [UInt8](repeating: 0, count: length)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else { return UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(length).lowercased() }
+        let hex = Array("0123456789abcdef".utf8)
+        var out: [UInt8] = []
+        out.reserveCapacity(length)
+        for byte in bytes { out.append(hex[Int(byte & 0x0F)]) }
+        return String(decoding: out, as: UTF8.self)
+    }
+}
+
 enum SettingsStore {
     private static let lock = NSLock()
 
@@ -427,6 +452,21 @@ enum SettingsStore {
             }
         }
         return DirectNetworkConfig(enabled: true)
+    }
+
+    /// Stable per-device short client ID, created once and stored beside Direct settings.
+    static func loadClientID(from url: URL = defaultURL) -> String {
+        var existing: String?
+        try? update(at: url) { root in
+            if let value = ClientIdentity.normalize(root["clientId"] as? String) {
+                existing = value
+            } else {
+                let value = ClientIdentity.generate()
+                root["clientId"] = value
+                existing = value
+            }
+        }
+        return existing ?? ClientIdentity.normalize(readDictionary(from: url)["clientId"] as? String) ?? ClientIdentity.generate()
     }
 
     static func saveDirectNetwork(_ config: DirectNetworkConfig, to url: URL = defaultURL) throws {

@@ -1,0 +1,54 @@
+import Foundation
+import XCTest
+@testable import Link
+
+final class ClientIdentityTests: XCTestCase {
+    func testGeneratedClientIDsAreStableEightHexCharacters() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("link-client-id-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("settings.json")
+
+        let first = SettingsStore.loadClientID(from: file)
+        XCTAssertTrue(ClientIdentity.isValid(first))
+        XCTAssertEqual(first.utf8.count, 8)
+        XCTAssertEqual(first, first.lowercased())
+        XCTAssertEqual(SettingsStore.loadClientID(from: file), first)
+        XCTAssertEqual(try SettingsStore.loadDirectNetwork(from: file).enabled, true)
+        XCTAssertEqual(SettingsStore.loadClientID(from: file), first)
+    }
+
+    func testExplicitValidClientIDIsPreserved() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("link-client-id-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("settings.json")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("{\"clientId\":\"A1B2C3D4\"}".utf8).write(to: file)
+
+        XCTAssertTrue(ClientIdentity.isValid("A1B2C3D4"))
+        XCTAssertEqual(ClientIdentity.normalize(" A1B2C3D4 "), "a1b2c3d4")
+        XCTAssertEqual(SettingsStore.loadClientID(from: file), "a1b2c3d4")
+    }
+
+    func testInvalidClientIDsAreRejected() {
+        for value in ["", "1234567", "123456789", "zzzzzzzz", "1234-567", "1234567g"] {
+            XCTAssertFalse(ClientIdentity.isValid(value), value)
+        }
+        XCTAssertNil(ClientIdentity.normalize("1234567g"))
+    }
+
+    func testTXTRecordCarriesClientIDWithWakeData() {
+        let txt = DirectNetworkAdvertiser.buildTXTRecord(
+            name: "Link Mac",
+            host: "192.168.1.20",
+            port: 7444,
+            mac: "AA:BB:CC:DD:EE:FF",
+            broadcast: "192.168.1.255",
+            clientID: "A1B2C3D4"
+        )
+        let decoded = txt.mapValues { String(decoding: $0, as: UTF8.self) }
+        XCTAssertEqual(decoded["id"], "a1b2c3d4")
+        XCTAssertEqual(decoded["mac"], "AA:BB:CC:DD:EE:FF")
+        XCTAssertEqual(decoded["broadcast"], "192.168.1.255")
+        XCTAssertNil(decoded["token"])
+    }
+}

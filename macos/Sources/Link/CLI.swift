@@ -17,14 +17,19 @@ enum LinkCLI {
         return true
     }
 
-    static func activateExistingIfRunning() {
+    /// Bare `lk`: if Link is already running, report status and exit without surfacing the GUI.
+    /// If it is not running, return and let the normal app launch path open the GUI.
+    static func exitIfAlreadyRunning() {
         let myPID = ProcessInfo.processInfo.processIdentifier
-        let existing = NSRunningApplication
+        guard let existing = NSRunningApplication
             .runningApplications(withBundleIdentifier: "com.anyoneliush.link")
-            .contains { $0.processIdentifier != myPID }
-        guard existing else { return }
-        let status = (try? runOpen(["-a", resolveAppBundleURL().path])) ?? 0
-        exit(status)
+            .first(where: { $0.processIdentifier != myPID }) else { return }
+        if let status = fetchStatus() {
+            let code = emitStatus(status)
+            exit(code)
+        }
+        puts("Link is already running (pid \(existing.processIdentifier)).")
+        exit(0)
     }
 
     static func run(_ args: [String]) -> Never {
@@ -172,6 +177,7 @@ enum LinkCLI {
                     "service": host.serviceType
                 ]
                 if !host.os.isEmpty { row["os"] = host.os }
+                if let clientID = host.clientID { row["id"] = clientID }
                 if let mac = host.mac { row["mac"] = mac }
                 if let broadcast = host.broadcast { row["broadcast"] = broadcast }
                 return row
@@ -187,9 +193,9 @@ enum LinkCLI {
             puts("No clients found on the local network.")
             return 0
         }
-        puts("CLIENT\tADDRESS\tMAC")
+        puts("ID\tCLIENT\tADDRESS\tMAC")
         for host in hosts {
-            puts("\(host.name)\t\(host.host):\(host.port)\t\(host.mac ?? "-")")
+            puts("\(host.clientID ?? "-")\t\(host.name)\t\(host.host):\(host.port)\t\(host.mac ?? "-")")
         }
         return 0
     }
@@ -244,7 +250,12 @@ enum LinkCLI {
             resolvedURL = parsed
         } else {
             let discovered = DirectHostBrowser.discover(timeout: timeout)
-            if let match = discovered.first(where: { $0.name.caseInsensitiveCompare(rawTarget) == .orderedSame }) {
+            let wantedID = ClientIdentity.normalize(rawTarget)
+            if let match = discovered.first(where: {
+                (wantedID != nil && ClientIdentity.normalize($0.clientID) == wantedID)
+                    || $0.name.caseInsensitiveCompare(rawTarget) == .orderedSame
+                    || $0.host.caseInsensitiveCompare(rawTarget) == .orderedSame
+            }) {
                 let port = portOverride ?? match.port
                 let host = match.hosts.first(where: { canReach(host: $0, port: port) }) ?? match.host
                 let urlHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
@@ -252,6 +263,8 @@ enum LinkCLI {
                     return fail("Could not build URL for discovered host \(match.name).")
                 }
                 resolvedURL = url
+            } else if wantedID != nil {
+                return fail("No online client with ID '\(rawTarget)'.")
             } else {
                 let hostPort = rawTarget
                 var host = hostPort
@@ -356,12 +369,14 @@ enum LinkCLI {
         let online = DirectHostBrowser.discover(timeout: 1.5)
         WakeClientCache.remember(online)
         if let match = online.first(where: {
-            $0.name.caseInsensitiveCompare(target) == .orderedSame
+            ClientIdentity.normalize($0.clientID) == ClientIdentity.normalize(target)
+                || $0.name.caseInsensitiveCompare(target) == .orderedSame
                 || $0.host.caseInsensitiveCompare(target) == .orderedSame
         }), let mac = match.mac {
             do {
                 try WakeOnLAN.sendMagicPacket(mac: mac, broadcast: match.broadcast)
-                out("Wake packet sent to \(match.name) (\(mac)).")
+                let label = match.clientID.map { "\($0) \(match.name)" } ?? match.name
+                out("Wake packet sent to \(label) (\(mac)).")
                 return 0
             } catch {
                 return fail(error.localizedDescription)
@@ -370,7 +385,8 @@ enum LinkCLI {
         if let cached = WakeClientCache.find(target) {
             do {
                 try WakeOnLAN.sendMagicPacket(mac: cached.mac, broadcast: cached.broadcast)
-                out("Wake packet sent to \(cached.name) (\(cached.mac)).")
+                let label = cached.clientID.map { "\($0) \(cached.name)" } ?? cached.name
+                out("Wake packet sent to \(label) (\(cached.mac)).")
                 return 0
             } catch {
                 return fail(error.localizedDescription)
@@ -418,6 +434,9 @@ enum LinkCLI {
         let sessions = dictsVal(status, "sessions")
 
         outKV("Device:   ", rawStr(status, "name") ?? "Mac")
+        if let clientID = rawStr(status, "clientId"), !clientID.isEmpty {
+            outKV("Client ID: ", clientID)
+        }
         if let version, !version.isEmpty {
             outKV("Version:  ", version)
         }
