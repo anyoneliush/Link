@@ -11,15 +11,30 @@ fi
 rsync -a --delete .build/Link.app/ "$app/"
 codesign --verify --deep --strict "$app"
 
-cli_target="$app/Contents/MacOS/Link"
+install_lk() {
+    local dir="$1"
+    local cli="$dir/lk"
+    mkdir -p "$dir"
+    cat > "$cli" <<EOF
+#!/bin/sh
+APP="$app"
+BIN="\$APP/Contents/MacOS/Link"
+if [ "\$#" -eq 0 ]; then
+    if /usr/bin/pgrep -f "^\$BIN( |\$)" >/dev/null 2>&1; then
+        exec "\$BIN"
+    fi
+    exec /usr/bin/open -a "\$APP"
+fi
+exec "\$BIN" "\$@"
+EOF
+    chmod 755 "$cli"
+    printf 'Installed %s (CLI: %s)\n' "$app" "$cli"
+}
+
 if [[ -d /usr/local/bin && -w /usr/local/bin ]]; then
-    ln -sf "$cli_target" /usr/local/bin/lk
-    printf 'Installed %s (CLI: /usr/local/bin/lk)\n' "$app"
+    install_lk /usr/local/bin
 elif [[ -d /opt/homebrew/bin && -w /opt/homebrew/bin ]]; then
-    ln -sf "$cli_target" /opt/homebrew/bin/lk
-    printf 'Installed %s (CLI: /opt/homebrew/bin/lk)\n' "$app"
+    install_lk /opt/homebrew/bin
 else
-    mkdir -p "$HOME/.local/bin"
-    ln -sf "$cli_target" "$HOME/.local/bin/lk"
-    printf 'Installed %s (CLI: %s/.local/bin/lk)\n' "$app" "$HOME"
+    install_lk "$HOME/.local/bin"
 fi

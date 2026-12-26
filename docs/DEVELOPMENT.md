@@ -14,7 +14,7 @@ ARCH=arm64 ./macos/build.sh --release
 # output: macos/.build/Link.app ; CLI executable: Link.app/Contents/MacOS/Link
 ```
 
-On Apple Silicon, `ARCH=x86_64` cross-compiles the Intel build. `./macos/install.sh` installs to `~/Applications/Link.app` and creates a `lk` command symlink in `/usr/local/bin`, `/opt/homebrew/bin`, or `~/.local/bin` when writable.
+On Apple Silicon, `ARCH=x86_64` cross-compiles the Intel build. `./macos/install.sh` installs to `~/Applications/Link.app` and writes a small `lk` launcher in `/usr/local/bin`, `/opt/homebrew/bin`, or `~/.local/bin` when writable. With no arguments the launcher prints status if Link is already running, or asks LaunchServices to open the GUI and returns immediately otherwise.
 
 Local settings live under `~/Library/Application Support/Link/`. For isolated tests, override the settings path with `TAILREMOTE_SETTINGS_PATH` (internal compatibility environment variable).
 
