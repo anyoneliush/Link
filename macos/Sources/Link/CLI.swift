@@ -307,35 +307,36 @@ enum LinkCLI {
         return 0
     }
 
-    private static func canReach(host: String, port: Int, timeout: TimeInterval = 0.35) -> Bool {
-        var hints = addrinfo()
-        hints.ai_family = AF_UNSPEC
-        hints.ai_socktype = SOCK_STREAM
-        var resolved: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, String(port), &hints, &resolved) == 0, let first = resolved else { return false }
-        defer { freeaddrinfo(resolved) }
-        var current: UnsafeMutablePointer<addrinfo>? = first
-        while let info = current {
-            defer { current = info.pointee.ai_next }
-            let fd = Darwin.socket(info.pointee.ai_family, info.pointee.ai_socktype, info.pointee.ai_protocol)
-            guard fd >= 0 else { continue }
-            defer { Darwin.close(fd) }
-            let flags = fcntl(fd, F_GETFL, 0)
-            guard flags >= 0 else { continue }
-            _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
-            let rc = Darwin.connect(fd, info.pointee.ai_addr, info.pointee.ai_addrlen)
-            if rc == 0 { return true }
-            guard errno == EINPROGRESS else { continue }
-            var descriptor = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
-            let ready = poll(&descriptor, 1, Int32(max(1, timeout * 1000)))
-            guard ready > 0 else { continue }
-            var socketError: Int32 = 0
-            var errorLength = socklen_t(MemoryLayout<Int32>.size)
-            if getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &errorLength) == 0, socketError == 0 {
-                return true
-            }
+    /// Only treat an address as usable when its HTTP landing page actually identifies as Link.
+    /// A bare TCP connect is insufficient on multi-homed overlay routes that can blackhole port 7444.
+    private static func canReach(host: String, port: Int, timeout: TimeInterval = 0.6) -> Bool {
+        let urlHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        guard let url = URL(string: "http://\(urlHost):\(port)/") else { return false }
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:]
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        config.waitsForConnectivity = false
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let semaphore = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var reachable = false
+        let task = session.dataTask(with: url) { data, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+                && data.flatMap { String(data: $0, encoding: .utf8) }?.contains("<title>Link</title>") == true
+            lock.lock()
+            reachable = ok
+            lock.unlock()
+            semaphore.signal()
         }
-        return false
+        task.resume()
+        _ = semaphore.wait(timeout: .now() + timeout + 0.1)
+        task.cancel()
+        lock.lock()
+        let result = reachable
+        lock.unlock()
+        return result
     }
 
     @inline(never)
