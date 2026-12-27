@@ -790,6 +790,7 @@ final class DirectShareCard: NSObject {
         networkSettingsButton.onClick = { [weak self] in self?.toggleNetworkSettingsPopover() }
 
         let buttonRow = HubTheme.makeStack([copyButton, rotateButton, networkSettingsButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        buttonRow.distribution = .fill
         let leftControls = HubTheme.makeStack([noInterfaceLabel, interfacePicker, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
         leftControls.widthAnchor.constraint(equalToConstant: 244).isActive = true
         leftControls.setContentHuggingPriority(.defaultHigh, for: .horizontal)
