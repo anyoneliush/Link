@@ -146,6 +146,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.installMainMenu(on: NSApp)
         UNUserNotificationCenter.current().delegate = self
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleShowWindowRequest(_:)),
+            name: Notification.Name("com.anyoneliush.link.showWindow"),
+            object: nil
+        )
         #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
         let uiTestMode = UITestHarness.isEnabled(CommandLine.arguments)
         let serverPort: UInt16 = uiTestMode ? 0 : DirectNetworkConfig.localAPIPort
@@ -350,6 +356,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc func openMainWindow() {
         showMainWindow(refreshPeers: true)
+    }
+
+    @objc nonisolated private func handleShowWindowRequest(_ notification: Notification) {
+        Task { @MainActor [weak self] in
+            self?.openMainWindow()
+        }
     }
 
     private static func preloadOnlineDevices() async -> [HubOnlineDevice] {

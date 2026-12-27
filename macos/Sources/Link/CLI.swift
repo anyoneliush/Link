@@ -98,7 +98,13 @@ enum LinkCLI {
 
         let appURL = resolveAppBundleURL()
         do {
-            _ = try runOpen(["-g", "-a", appURL.path, "--args", "--headless"])
+            let process = Process()
+            process.executableURL = appURL.appendingPathComponent("Contents/MacOS/Link")
+            process.arguments = ["--headless"]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
         } catch {
             return fail("Could not launch Link: " + error.localizedDescription)
         }
@@ -165,6 +171,15 @@ enum LinkCLI {
         if fetchStatus() == nil {
             let code = runStart(args: [])
             if code != 0 { return code }
+        }
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.anyoneliush.link.showWindow"),
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.anyoneliush.link") {
+            app.activate(options: [.activateAllWindows])
         }
         let appURL = resolveAppBundleURL()
         do {
