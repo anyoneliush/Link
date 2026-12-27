@@ -792,9 +792,9 @@ final class DirectShareCard: NSObject {
         let buttonRow = HubTheme.makeStack([copyButton, rotateButton, networkSettingsButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
         buttonRow.distribution = .fill
         let leftControls = HubTheme.makeStack([noInterfaceLabel, interfacePicker, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
-        leftControls.widthAnchor.constraint(equalToConstant: 244).isActive = true
         leftControls.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        let bodyRow = HubTheme.makeStack([leftControls, HubTheme.makeSpacer(minWidth: 8, priority: .init(1)), qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
+        let bodyPair = HubTheme.makeStack([leftControls, qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
+        let bodyRow = HubTheme.makeStack([bodyPair, HubTheme.makeSpacer(priority: .init(1))], orientation: .horizontal, alignment: .centerY, spacing: 0)
 
         expandedStack.addArrangedSubview(HubTheme.makeDivider(alpha: 0.45))
         expandedStack.addArrangedSubview(bodyRow)
