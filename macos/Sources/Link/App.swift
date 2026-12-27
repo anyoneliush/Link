@@ -375,9 +375,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func showMainWindow(
         refreshPeers: Bool,
         initialStatus: PlatformStatusCache.Snapshot? = nil,
-        initialDevices: [HubOnlineDevice] = []
+        initialDevices: [HubOnlineDevice]? = nil
     ) {
         if mainWindow == nil {
+            guard let initialDevices else {
+                Task { @MainActor [weak self] in
+                    let devices = await Self.preloadOnlineDevices()
+                    guard let self, self.mainWindow == nil else { return }
+                    self.showMainWindow(
+                        refreshPeers: refreshPeers,
+                        initialStatus: initialStatus,
+                        initialDevices: devices
+                    )
+                }
+                return
+            }
             let model = HubViewModel(host: host, updater: updater, initialStatus: initialStatus)
             model.onlineDevices = initialDevices
             mainWindow = MainWindowController(model: model)
