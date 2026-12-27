@@ -126,11 +126,27 @@ enum LinkCLI {
     private static func runStop() -> Int32 {
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.anyoneliush.link")
         let myPID = ProcessInfo.processInfo.processIdentifier
-        var stopped = 0
-        for app in running where app.processIdentifier != myPID {
-            if app.terminate() { stopped += 1 }
+        var targets = running.filter { $0.processIdentifier != myPID }
+        guard !targets.isEmpty else {
+            puts("Link is not running.")
+            return 0
         }
-        puts(stopped > 0 ? "Stopped Link." : "Link is not running.")
+        for app in targets {
+            if !app.terminate() {
+                _ = Darwin.kill(app.processIdentifier, SIGTERM)
+            }
+        }
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            targets = targets.filter { Darwin.kill($0.processIdentifier, 0) == 0 }
+            if targets.isEmpty { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        for app in targets {
+            _ = Darwin.kill(app.processIdentifier, SIGKILL)
+        }
+        if !targets.isEmpty { Thread.sleep(forTimeInterval: 0.2) }
+        puts("Stopped Link.")
         return 0
     }
 
