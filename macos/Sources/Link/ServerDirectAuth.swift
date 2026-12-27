@@ -44,7 +44,7 @@ extension HostHTTPServer {
                 if let retryAfter = rateLimitRetryAfter(peerIP) {
                     return rateLimitedResponse(retryAfter: retryAfter)
                 }
-                if await authenticateDirectCandidate(pathToken, peerIP: peerIP) {
+                if await authenticateDirectCandidate(pathToken, peerIP: peerIP, allowPassword: false) {
                     clearAuthFailures(peerIP)
                     return makeSessionRedirect(cookie: makeDirectCookie(sessionID: createDirectSession()))
                 }
@@ -60,7 +60,7 @@ extension HostHTTPServer {
                 if let retryAfter = rateLimitRetryAfter(peerIP) {
                     return rateLimitedResponse(retryAfter: retryAfter)
                 }
-                if await authenticateDirectCandidate(queryToken, peerIP: peerIP) {
+                if await authenticateDirectCandidate(queryToken, peerIP: peerIP, allowPassword: false) {
                     clearAuthFailures(peerIP)
                     return makeSessionRedirect(cookie: makeDirectCookie(sessionID: createDirectSession()))
                 }
@@ -264,7 +264,7 @@ extension HostHTTPServer {
             return rateLimitedResponse(retryAfter: retryAfter)
         }
         let candidate = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard await authenticateDirectCandidate(candidate, peerIP: peerIP) else {
+        guard await authenticateDirectCandidate(candidate, peerIP: peerIP, allowPassword: true) else {
             recordAuthFailure(peerIP)
             return .error("Incorrect passcode.", status: 401, authRequired: true)
         }
@@ -280,11 +280,16 @@ extension HostHTTPServer {
     }
 
     /// Accept either the current rotating one-time token (consumes/rotates it)
-    /// or an approval grant produced by an interactive notification approval.
-    private func authenticateDirectCandidate(_ candidate: String, peerIP: String) async -> Bool {
+    /// an optional persistent password (never rotates), or an approval grant
+    /// produced by an interactive notification approval.
+    private func authenticateDirectCandidate(_ candidate: String, peerIP: String, allowPassword: Bool) async -> Bool {
         let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         if DirectNetworkConfig.tokenMatches(trimmed, expected: directConfig.token) {
             return await rotateConsumedDirectToken()
+        }
+        if allowPassword, !directConfig.password.isEmpty,
+           DirectNetworkConfig.constantTimeEqual(trimmed, directConfig.password) {
+            return true
         }
         if let broker = directApprovalBroker, await broker.consumeGrant(trimmed) {
             return true

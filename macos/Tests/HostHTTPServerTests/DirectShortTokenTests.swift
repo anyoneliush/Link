@@ -382,6 +382,97 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertEqual(expiredBeat.status, 401)
     }
 
+    func testOptionalPersistentPasswordDoesNotRotateTokenAndRequiresPostLogin() async throws {
+        let directPort = try unusedPort()
+        let initialToken = "M4Q6W8"
+        let password = "Test@Passw0rd-42"
+        try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: initialToken, password: password))
+        let origin = "http://127.0.0.1:\(directPort)"
+
+        // A password never works as a bootstrap URL; it must be submitted to /api/auth.
+        let passwordURL = try request("/?token=\(password)", on: directPort)
+        XCTAssertEqual(passwordURL.status, 200)
+        XCTAssertNil(passwordURL.headers["set-cookie"])
+        let tokenAfterPasswordURL = await server.directConfig.token
+        XCTAssertEqual(tokenAfterPasswordURL, initialToken)
+
+        // Wrong password does not rotate anything.
+        let wrong = try request(
+            "/api/auth",
+            method: "POST",
+            headers: ["Origin": origin],
+            body: Data("{\"token\":\"Liush@wrong\"}".utf8),
+            on: directPort
+        )
+        XCTAssertEqual(wrong.status, 401)
+        let afterWrongToken = await server.directConfig.token
+        XCTAssertEqual(afterWrongToken, initialToken)
+
+        // The persistent password logs in repeatedly, issuing a new random session each time, without consuming the token.
+        var passwordsSent = 0
+        for _ in 0..<2 {
+            passwordsSent += 1
+            let login = try request(
+                "/api/auth",
+                method: "POST",
+                headers: ["Origin": origin],
+                body: Data("{\"token\":\"\(password)\"}".utf8),
+                on: directPort
+            )
+            XCTAssertEqual(login.status, 200)
+            let cookie = try XCTUnwrap(cookieHeader(login))
+            XCTAssertTrue(cookie.hasPrefix("link_session="))
+            XCTAssertFalse(cookie.contains(password))
+            let state = try request("/api/state", headers: ["Cookie": cookie], on: directPort)
+            XCTAssertEqual(state.status, 200)
+            XCTAssertEqual(state.json["direct"] as? Bool, true)
+            let unaffectedToken = await server.directConfig.token
+            XCTAssertEqual(unaffectedToken, initialToken)
+        }
+        XCTAssertEqual(passwordsSent, 2)
+
+        // The one-time token remains valid after password logins and still rotates exactly once.
+        let tokenLogin = try request(
+            "/api/auth",
+            method: "POST",
+            headers: ["Origin": origin],
+            body: Data("{\"token\":\"\(initialToken)\"}".utf8),
+            on: directPort
+        )
+        XCTAssertEqual(tokenLogin.status, 200)
+        XCTAssertNotNil(cookieHeader(tokenLogin))
+        let rotated = await server.directConfig.token
+        XCTAssertNotEqual(rotated, initialToken)
+        XCTAssertTrue(DirectNetworkConfig.isShortToken(rotated))
+
+        // Password remains valid after the token rotates.
+        let passwordAgain = try request(
+            "/api/auth",
+            method: "POST",
+            headers: ["Origin": origin],
+            body: Data("{\"token\":\"\(password)\"}".utf8),
+            on: directPort
+        )
+        XCTAssertEqual(passwordAgain.status, 200)
+        let rotatedAfterPassword = await server.directConfig.token
+        XCTAssertEqual(rotatedAfterPassword, rotated)
+    }
+
+    func testPasswordPersistsInSettingsRoundTripButIsNotExposedInTokenJSON() throws {
+        let dir = root.appendingPathComponent("password-settings", isDirectory: true)
+        let file = dir.appendingPathComponent("settings.json")
+        let config = DirectNetworkConfig(enabled: true, port: 7444, token: "A3K9M7", password: "Test@Passw0rd-42")
+        try SettingsStore.saveDirectNetwork(config, to: file)
+        let loaded = SettingsStore.loadDirectNetwork(from: file)
+        XCTAssertEqual(loaded.token, "A3K9M7")
+        XCTAssertEqual(loaded.password, "Test@Passw0rd-42")
+        let rootObject = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let directObject = try XCTUnwrap(rootObject["directNetwork"] as? [String: Any])
+        XCTAssertEqual(directObject["password"] as? String, "Test@Passw0rd-42")
+        XCTAssertNil(directObject["passwordHash"])
+        XCTAssertEqual(config.dictionary["password"] as? String, "Test@Passw0rd-42")
+    }
+
     func testSettingsStoreEnforcesAndRepairsPrivatePermissions() throws {
         let dir = root.appendingPathComponent("settings-acl", isDirectory: true)
         let file = dir.appendingPathComponent("settings.json")

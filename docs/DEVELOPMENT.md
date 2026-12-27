@@ -73,7 +73,7 @@ Direct authentication (macOS implementation, scheme A):
 - `GET /?token=<code>` (canonical; legacy `/t/<code>` and `/T/<code>` aliases) or `POST /api/auth` with `{"token":"..."}` accepts the current one-time token, rotates it immediately, persists it, and redirects/issues a random `link_session` cookie.
 - Sessions live in host memory and are independent of the token. Browsers POST `/api/session/heartbeat` while a remote WebRTC connection is active; no fixed session lifetime applies while heartbeats continue. When heartbeats stop, the session can be reused for five minutes, then expires. Manual token rotation, disabling Direct, and host restart clear sessions.
 - `lk cc` (without `--print`) calls `POST /api/connect/request`, which makes a running Link GUI show a macOS notification with **同意 / 拒绝**. `GET /api/connect/status?request=...` waits for approval; approval yields a single-use grant that `lk cc` opens as `/?token=<grant>`. The grant is independent of the rotating token. Headless mode or denied notification permission returns unavailable, so `lk cc` falls back to the login page.
-- Fixed password/HTTPS support is deferred until TLS is implemented; no `password` config is accepted yet.
+- Optional persistent password: `directNetwork.password` in `settings.json` is accepted by `POST /api/auth` (same one-field login as the token), never by a URL, never rotates the token/token, and remains valid until changed. Test fixture uses `Test@Passw0rd-42` without exposing it in status/token JSON. HTTPS is still not implemented.
 
 ## End-to-end tests
 

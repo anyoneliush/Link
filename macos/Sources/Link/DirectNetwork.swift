@@ -17,15 +17,19 @@ struct DirectNetworkConfig: Equatable, Sendable {
     var enabled: Bool = false
     var port: UInt16 = defaultPort
     var token: String = ""
+    var password: String = ""
 
     var dictionary: [String: Any] {
-        ["enabled": enabled, "port": Int(port), "token": token]
+        var value: [String: Any] = ["enabled": enabled, "port": Int(port), "token": token]
+        if !password.isEmpty { value["password"] = password }
+        return value
     }
 
-    init(enabled: Bool = false, port: UInt16 = defaultPort, token: String = "") {
+    init(enabled: Bool = false, port: UInt16 = defaultPort, token: String = "", password: String = "") {
         self.enabled = enabled
         self.port = port
         self.token = token
+        self.password = password
     }
 
     init?(dictionary dict: [String: Any]) {
@@ -35,6 +39,7 @@ struct DirectNetworkConfig: Equatable, Sendable {
         self.enabled = enabled
         self.port = UInt16(port)
         self.token = token
+        self.password = (dict["password"] as? String) ?? ""
     }
 
     private static let crockfordAlphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ".utf8)
@@ -483,7 +488,8 @@ enum SettingsStore {
                 let port = JSONObject.int(sub, "port").flatMap { (1...65535).contains($0) ? UInt16($0) : nil }
                     ?? DirectNetworkConfig.defaultPort
                 let token = (sub["token"] as? String) ?? ""
-                return DirectNetworkConfig(enabled: enabled, port: port, token: token)
+                let password = (sub["password"] as? String) ?? ""
+                return DirectNetworkConfig(enabled: enabled, port: port, token: token, password: password)
             }
         }
         return DirectNetworkConfig(enabled: true)
