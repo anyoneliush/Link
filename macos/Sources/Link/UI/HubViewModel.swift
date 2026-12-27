@@ -1,6 +1,11 @@
 import AppKit
 import ServiceManagement
 
+struct HubOnlineDevice: Equatable {
+    let key: String
+    let host: DiscoveredLinkHost
+}
+
 struct HubState: Equatable {
     enum AICopyTarget: Equatable {
         case direct
@@ -24,6 +29,9 @@ struct HubState: Equatable {
     let directInterfacePorts: [String: UInt16]
     let selectedDirectAddress: String
     let directError: String?
+    let onlineDevices: [HubOnlineDevice]
+    let connectingDeviceKey: String?
+    let deviceConnectError: String?
     let directCopied: Bool
     let aiCopiedTarget: AICopyTarget?
     let updaterState: AppUpdater.State
@@ -128,6 +136,17 @@ final class HubViewModel {
     var directPasswordSet = false {
         didSet { if directPasswordSet != oldValue { notifyChange() } }
     }
+    var onlineDevices: [HubOnlineDevice] = [] {
+        didSet { if onlineDevices != oldValue { notifyChange() } }
+    }
+    var connectingDeviceKey: String? {
+        didSet { if connectingDeviceKey != oldValue { notifyChange() } }
+    }
+    var deviceConnectError: String? {
+        didSet { if deviceConnectError != oldValue { notifyChange() } }
+    }
+    private var devicesDiscoveryInFlight = false
+    private var lastDevicesDiscovery = Date.distantPast
     var directInterfacePorts: [String: UInt16] = [:] {
         didSet { if directInterfacePorts != oldValue { notifyChange() } }
     }
@@ -196,6 +215,9 @@ final class HubViewModel {
             directInterfacePorts: directInterfacePorts,
             selectedDirectAddress: selectedDirectAddress,
             directError: directError,
+            onlineDevices: onlineDevices,
+            connectingDeviceKey: connectingDeviceKey,
+            deviceConnectError: deviceConnectError,
             directCopied: directCopied,
             aiCopiedTarget: aiCopiedTarget,
             updaterState: updater.state,
@@ -345,6 +367,59 @@ final class HubViewModel {
             switch result {
             case .success: completion(nil)
             case .failure(let error): completion(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Browse for other Link clients without touching the local Direct listener or
+    /// permission state. Discovery runs off the main actor so the GUI stays responsive.
+    func refreshOnlineDevices(force: Bool = false) {
+        let now = Date()
+        if devicesDiscoveryInFlight { return }
+        if !force, now.timeIntervalSince(lastDevicesDiscovery) < 4 { return }
+        devicesDiscoveryInFlight = true
+        lastDevicesDiscovery = now
+        let myID = ClientIdentity.normalize(SettingsStore.loadClientID())
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let found = DirectHostBrowser.discover(timeout: 1.0)
+                .filter { ClientIdentity.normalize($0.clientID) != myID }
+                .map { device in
+                    HubOnlineDevice(
+                        key: device.clientID ?? "\(device.name.lowercased())|\(device.host)",
+                        host: device
+                    )
+                }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.devicesDiscoveryInFlight = false
+                if self.onlineDevices != found { self.onlineDevices = found }
+            }
+        }
+    }
+
+    /// Mirrors `lk cc`: resolve the reachable address/port, ask the peer to approve,
+    /// then open the grant URL. This is deliberately independent of local permissions.
+    func connect(to device: HubOnlineDevice) {
+        guard connectingDeviceKey == nil else { return }
+        connectingDeviceKey = device.key
+        deviceConnectError = nil
+        let label = device.host.name
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var approved: URL?
+            if let base = LinkCLI.reachableBaseURL(for: device.host) {
+                approved = LinkCLI.requestInteractiveApproval(baseURL: base, clientLabel: label) ?? base
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.connectingDeviceKey = nil
+                if let approved {
+                    if !NSWorkspace.shared.open(approved) {
+                        self.deviceConnectError = AppLanguage.shared.t("devices.connectFailed")
+                    }
+                } else {
+                    self.deviceConnectError = AppLanguage.shared.t("devices.connectFailed")
+                }
+                self.refreshOnlineDevices(force: true)
             }
         }
     }

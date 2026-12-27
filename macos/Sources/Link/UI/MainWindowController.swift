@@ -168,8 +168,12 @@ final class MainWindowController: NSObject {
 
     private func startPolling() {
         pollTimer?.invalidate()
+        model.refreshOnlineDevices(force: true)
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.model.refreshLocal() }
+            MainActor.assumeIsolated {
+                self?.model.refreshLocal()
+                self?.model.refreshOnlineDevices()
+            }
         }
     }
 }

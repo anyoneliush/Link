@@ -1,0 +1,72 @@
+import AppKit
+
+@MainActor
+final class OnlineDevicesView: NSView {
+    private let titleLabel = HubTheme.makeLabel("", size: 12, weight: .semibold, color: .secondaryLabelColor)
+    private let card = HubTheme.makeCard(cornerRadius: 14, hasShadow: true)
+    private let listStack = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 8)
+    private let emptyLabel = HubTheme.makeLabel("", size: 12.5, color: .secondaryLabelColor, singleLine: false)
+    var onConnect: ((HubOnlineDevice) -> Void)?
+    private var devices: [HubOnlineDevice] = []
+    private var connectingKey: String?
+    private var error: String?
+    var deviceRowCount: Int { devices.count }
+    private(set) var firstConnectButtonEnabled = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        let outer = HubTheme.makeStack([titleLabel, card], orientation: .vertical, alignment: .width, spacing: 8)
+        addSubview(outer)
+        outer.pinEdges(to: self)
+        card.addSubview(listStack)
+        listStack.pinEdges(to: card, inset: 12)
+    }
+
+    required convenience init?(coder: NSCoder) { fatalError() }
+
+    func update(devices: [HubOnlineDevice], connectingKey: String?, error: String?, lang: AppLanguage) {
+        if self.devices == devices, self.connectingKey == connectingKey, self.error == error,
+           titleLabel.stringValue == lang.t("devices.title") { return }
+        self.devices = devices
+        self.connectingKey = connectingKey
+        self.error = error
+        titleLabel.stringValue = lang.t("devices.title")
+        for view in listStack.arrangedSubviews {
+            listStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        firstConnectButtonEnabled = false
+        if let error {
+            let errorLabel = HubTheme.makeLabel(error, size: 11.5, color: .systemOrange, singleLine: false)
+            errorLabel.preferredMaxLayoutWidth = max(180, HubTheme.windowWidth - 92)
+            listStack.addArrangedSubview(errorLabel)
+        }
+        guard !devices.isEmpty else {
+            emptyLabel.stringValue = lang.t("devices.looking")
+            emptyLabel.textColor = .secondaryLabelColor
+            listStack.addArrangedSubview(emptyLabel)
+            return
+        }
+        emptyLabel.removeFromSuperview()
+        for (index, device) in devices.enumerated() {
+            let dot = HubTheme.makeDot(size: 8, color: .systemGreen)
+            let nameLabel = HubTheme.makeLabel(device.host.name, size: 13, weight: .semibold, singleLine: true)
+            let address = "\(device.host.host):\(device.host.port(forAddress: device.host.host))"
+            let addressLabel = HubTheme.makeLabel(address, size: 11.5, monospaced: true, color: .secondaryLabelColor, singleLine: true)
+            let labels = HubTheme.makeStack([nameLabel, addressLabel], orientation: .vertical, alignment: .leading, spacing: 1)
+            let button = ModernButton(variant: .secondary, compact: true, title: lang.t("devices.connect"))
+            button.configure(title: lang.t("devices.connect"))
+            button.isEnabled = connectingKey == nil || connectingKey == device.key
+            button.isLoading = connectingKey == device.key
+            button.onClick = { [weak self] in self?.onConnect?(device) }
+            button.setContentHuggingPriority(.required, for: .horizontal)
+            if index == 0 { firstConnectButtonEnabled = button.isEnabled }
+            let row = HubTheme.makeStack([dot, labels, HubTheme.makeSpacer(priority: .init(1)), button], orientation: .horizontal, alignment: .centerY, spacing: 8)
+            listStack.addArrangedSubview(row)
+            if index < devices.count - 1 {
+                listStack.addArrangedSubview(HubTheme.makeDivider(alpha: 0.35))
+            }
+        }
+    }
+}

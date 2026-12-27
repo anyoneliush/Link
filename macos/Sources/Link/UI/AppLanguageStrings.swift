@@ -113,6 +113,7 @@ extension AppLanguage {
     direct.passwordPlaceholder
     direct.passwordHint
     direct.passwordClear
+    devices.connectFailed
     """
 
     private static let rawTables: [(String, String)] = [
@@ -191,6 +192,7 @@ extension AppLanguage {
         New password
         Persistent password; token and password both work
         Clear password
+        Could not connect to that device
         """),
         ("zh-Hans", """
         Link · 仅本地
@@ -267,6 +269,7 @@ extension AppLanguage {
         新密码
         常驻密码；一次性 token 与密码均可使用
         清除密码
+        连接设备失败
         """),
         ("zh-Hant", """
         Link · 僅本機
@@ -343,6 +346,7 @@ extension AppLanguage {
         新密碼
         常駐密碼；一次性 token 與密碼均可使用
         清除密碼
+        連線裝置失敗
         """),
         ("ja", """
         Link · ローカル
@@ -419,6 +423,7 @@ extension AppLanguage {
         新しいパスワード
         固定パスワード。ワンタイムトークンと両方利用可能
         パスワードを消去
+        デバイスに接続できませんでした
         """),
         ("ko", """
         Link · 로컬
@@ -495,6 +500,7 @@ extension AppLanguage {
         새 비밀번호
         고정 비밀번호; 일회용 토큰과 비밀번호 모두 사용 가능
         비밀번호 지우기
+        기기에 연결할 수 없습니다
         """),
         ("de", """
         Link · Lokal
@@ -571,6 +577,7 @@ extension AppLanguage {
         Neues Passwort
         Dauerhaftes Passwort; Token und Passwort funktionieren
         Passwort löschen
+        Verbindung zum Gerät fehlgeschlagen
         """),
         ("fr", """
         Link · Local
@@ -647,6 +654,7 @@ extension AppLanguage {
         Nouveau mot de passe
         Mot de passe persistant ; jeton et mot de passe acceptés
         Effacer le mot de passe
+        Impossible de se connecter à cet appareil
         """),
         ("es", """
         Link · Local
@@ -723,6 +731,7 @@ extension AppLanguage {
         Nueva contraseña
         Contraseña persistente; token y contraseña funcionan
         Borrar contraseña
+        No se pudo conectar con ese dispositivo
         """),
         ("pt", """
         Link · Local
@@ -799,6 +808,7 @@ extension AppLanguage {
         Nova senha
         Senha persistente; token e senha funcionam
         Limpar senha
+        Não foi possível conectar a esse dispositivo
         """),
     ]
 }

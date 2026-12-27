@@ -102,6 +102,18 @@ enum UITestHarness {
         }
         let model = ctrl.model
         let ifaces = makeIfaces()
+        let fakePeer = DiscoveredLinkHost(
+            name: "Mini",
+            hosts: ["10.0.0.8"],
+            port: 7444,
+            os: "macOS",
+            serviceType: "_link._tcp.",
+            advertisedURL: nil,
+            mac: nil,
+            broadcast: nil,
+            clientID: "a1b2c3d4",
+            addressPorts: ["10.0.0.8": 7444]
+        )
 
         check(win.isVisible, "smoke-visible")
         checkInvariants(win, "smoke-initial")
@@ -132,9 +144,16 @@ enum UITestHarness {
         model.performBatch {
             model.screenRecording = false
             model.accessibility = false
+            model.onlineDevices = [HubOnlineDevice(key: "a1b2c3d4", host: fakePeer)]
         }
         win.layoutIfNeeded()
         check(!vc.permissionsBanner.view.isHidden && vc.shareCard.isHidden, "smoke-perms")
+        check(
+            !vc.onlineDevicesView.isHidden
+                && vc.onlineDevicesView.deviceRowCount == 1
+                && vc.onlineDevicesView.firstConnectButtonEnabled,
+            "smoke-devices-without-permissions"
+        )
 
         model.performBatch {
             model.screenRecording = true

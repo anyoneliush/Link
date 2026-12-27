@@ -28,6 +28,7 @@ final class HubViewController: NSViewController {
     var permissionsBanner: PermissionsBanner!
     let shareCard = HubTheme.makeCard(cornerRadius: 14, hasShadow: true)
     let directCard = DirectShareCard()
+    let onlineDevicesView = OnlineDevicesView()
 
     // Footer
     private let footerBar = ThemedView(style: .footerBar)
@@ -126,6 +127,7 @@ final class HubViewController: NSViewController {
 
         let shareSection = HubTheme.makeStack([shareTitleLabel, permissionsBanner.view, shareCard], orientation: .vertical, alignment: .width, spacing: 9)
         bodyStack.addArrangedSubview(shareSection)
+        bodyStack.addArrangedSubview(onlineDevicesView)
 
         // 3. Footer Divider & Footer Bar
         let footerDivider = HubTheme.makeDivider(alpha: 0.5)
@@ -194,6 +196,9 @@ final class HubViewController: NSViewController {
             guard let self else { done(nil); return }
             self.model.setDirectPassword(password, completion: done)
         }
+        onlineDevicesView.onConnect = { [weak self] device in
+            self?.model.connect(to: device)
+        }
 
         model.onChange = { [weak self] state in self?.render(state) }
 
@@ -246,6 +251,12 @@ final class HubViewController: NSViewController {
             directCard.view.isHidden = false
             directCard.update(state: state, lang: lang)
         }
+        onlineDevicesView.update(
+            devices: state.onlineDevices,
+            connectingKey: state.connectingDeviceKey,
+            error: state.deviceConnectError,
+            lang: lang
+        )
 
         // Footer
         updateFooterUpdaterControl(state: state, lang: lang)

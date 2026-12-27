@@ -328,6 +328,16 @@ enum LinkCLI {
     /// Ask a running Link GUI on the target to approve this client. On approval the host
     /// returns a single-use grant that is redeemed through the normal `?token=` bootstrap.
     /// Headless/older hosts return unavailable; callers fall back to the ordinary login page.
+    static func reachableBaseURL(for device: DiscoveredLinkHost, timeout: TimeInterval = 1.2) -> URL? {
+        let ordered = candidateOrder(device.hosts, localSubnets: DirectNetwork.interfaceSubnets())
+        guard let address = ordered.ordered.first(where: {
+            canReach(host: $0, port: device.port(forAddress: $0), timeout: timeout)
+        }) else { return nil }
+        let port = device.port(forAddress: address)
+        let urlHost = address.contains(":") && !address.hasPrefix("[") ? "[\(address)]" : address
+        return URL(string: "http://\(urlHost):\(port)/")
+    }
+
     static func requestInteractiveApproval(baseURL: URL, clientLabel: String) -> URL? {
         guard let scheme = baseURL.scheme, let host = baseURL.host else { return nil }
         let port = baseURL.port ?? Int(DirectNetworkConfig.defaultPort)
