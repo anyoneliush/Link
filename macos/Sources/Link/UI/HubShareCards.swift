@@ -412,23 +412,43 @@ final class PasswordEditorViewController: NSViewController {
 final class NetworkSettingsViewController: NSViewController {
     private var interfaces: [DirectNetworkInterface]
     private var disabledNames: Set<String>
-    private let port: UInt16
+    private var port: UInt16
     private let onToggle: (String, Bool) -> Void
+    private let onSetPort: (UInt16, @escaping @MainActor (String?) -> Void) -> Void
+    private var hasPassword: Bool
+    private let onSetPassword: (String, @escaping @MainActor (String?) -> Void) -> Void
     private let onDismiss: () -> Void
-    private let stack = HubTheme.makeStack(orientation: .vertical, alignment: .leading, spacing: 8)
+    private let networkStack = HubTheme.makeStack(orientation: .vertical, alignment: .leading, spacing: 8)
+    private let portField = NSTextField()
+    private let portApplyButton = ModernButton(variant: .primary, compact: true)
+    private let passwordField = NSSecureTextField()
+    private let passwordStatusLabel = HubTheme.makeLabel("", size: 11, color: .secondaryLabelColor, singleLine: false)
+    private let passwordSaveButton = ModernButton(variant: .primary, compact: true)
+    private let passwordClearButton = ModernButton(variant: .secondary, compact: true)
+    private let feedbackLabel = HubTheme.makeLabel("", size: 11, color: .systemOrange, singleLine: false)
     private var switches: [NSSwitch] = []
+    private var portApplying = false
+    private var passwordApplying = false
+    private var portGen: UInt64 = 0
+    private var passwordGen: UInt64 = 0
 
     init(
         interfaces: [DirectNetworkInterface],
         disabledNames: Set<String>,
         port: UInt16,
+        hasPassword: Bool,
         onToggle: @escaping (String, Bool) -> Void,
+        onSetPort: @escaping (UInt16, @escaping @MainActor (String?) -> Void) -> Void,
+        onSetPassword: @escaping (String, @escaping @MainActor (String?) -> Void) -> Void,
         onDismiss: @escaping () -> Void
     ) {
         self.interfaces = interfaces
         self.disabledNames = disabledNames
         self.port = port
+        self.hasPassword = hasPassword
         self.onToggle = onToggle
+        self.onSetPort = onSetPort
+        self.onSetPassword = onSetPassword
         self.onDismiss = onDismiss
         super.init(nibName: nil, bundle: nil)
     }
@@ -436,29 +456,68 @@ final class NetworkSettingsViewController: NSViewController {
     required convenience init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
+        let lang = AppLanguage.shared
         let container = NSView()
+
+        let portTitle = HubTheme.makeLabel(lang.t("direct.portTitle"), size: 12.5, weight: .semibold)
+        portField.translatesAutoresizingMaskIntoConstraints = false
+        portField.font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        portField.placeholderString = String(DirectNetworkConfig.defaultPort)
+        portField.stringValue = String(port)
+        portField.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        portApplyButton.configure(title: lang.t("direct.portApply"))
+        portApplyButton.onClick = { [weak self] in self?.applyPort() }
+        let portRow = HubTheme.makeStack([portField, portApplyButton, HubTheme.makeSpacer(priority: .init(1))], orientation: .horizontal, alignment: .centerY, spacing: 8)
+
+        let passwordTitle = HubTheme.makeLabel(lang.t("direct.passwordTitle"), size: 12.5, weight: .semibold)
+        passwordField.translatesAutoresizingMaskIntoConstraints = false
+        passwordField.placeholderString = lang.t("direct.passwordPlaceholder")
+        passwordField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        passwordSaveButton.configure(title: lang.t("direct.portApply"))
+        passwordSaveButton.onClick = { [weak self] in self?.applyPassword() }
+        passwordClearButton.configure(title: lang.t("direct.passwordClear"))
+        passwordClearButton.onClick = { [weak self] in self?.clearPassword() }
+        let passwordButtons = HubTheme.makeStack([passwordSaveButton, passwordClearButton, HubTheme.makeSpacer(priority: .init(1))], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let passwordRow = HubTheme.makeStack([passwordField, passwordButtons], orientation: .vertical, alignment: .leading, spacing: 8)
+        passwordField.widthAnchor.constraint(equalToConstant: 276).isActive = true
+
+        let stack = HubTheme.makeStack([
+            portTitle,
+            portRow,
+            HubTheme.makeDivider(alpha: 0.4),
+            networkStack,
+            HubTheme.makeDivider(alpha: 0.4),
+            passwordTitle,
+            passwordStatusLabel,
+            passwordRow,
+            feedbackLabel,
+        ], orientation: .vertical, alignment: .leading, spacing: 9)
         container.addSubview(stack)
         container.pinSize(width: 310)
         stack.pinEdges(to: container, inset: 14)
         self.view = container
-        rebuild()
+        rebuildNetworks()
+        updatePasswordControls()
+        feedbackLabel.isHidden = true
     }
 
-    func update(interfaces: [DirectNetworkInterface], disabledNames: Set<String>) {
+    func update(interfaces: [DirectNetworkInterface], disabledNames: Set<String>, port: UInt16, hasPassword: Bool) {
+        self.port = port
+        self.hasPassword = hasPassword
         self.interfaces = interfaces
         self.disabledNames = disabledNames
-        if isViewLoaded { rebuild() }
+        guard isViewLoaded else { return }
+        if !portApplying { portField.stringValue = String(port) }
+        rebuildNetworks()
+        updatePasswordControls()
     }
 
-    private func rebuild() {
-        for view in stack.arrangedSubviews {
-            stack.removeArrangedSubview(view)
+    private func rebuildNetworks() {
+        for view in networkStack.arrangedSubviews {
+            networkStack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
         switches = []
-        let title = HubTheme.makeLabel(AppLanguage.shared.t("direct.networksHelp"), size: 11, color: .secondaryLabelColor, singleLine: false)
-        title.preferredMaxLayoutWidth = 280
-        stack.addArrangedSubview(title)
         for (index, iface) in interfaces.enumerated() {
             let label = HubTheme.makeLabel("\(iface.label):\(port)", size: 12.5, weight: .medium, monospaced: true)
             let toggle = NSSwitch()
@@ -469,8 +528,98 @@ final class NetworkSettingsViewController: NSViewController {
             toggle.action = #selector(toggleChanged(_:))
             toggle.setContentHuggingPriority(.required, for: .horizontal)
             let row = HubTheme.makeStack([label, HubTheme.makeSpacer(priority: .init(1)), toggle], orientation: .horizontal, alignment: .centerY, spacing: 8)
-            stack.addArrangedSubview(row)
+            networkStack.addArrangedSubview(row)
             switches.append(toggle)
+        }
+    }
+
+    private func updatePasswordControls() {
+        let lang = AppLanguage.shared
+        passwordStatusLabel.stringValue = lang.t(hasPassword ? "direct.passwordSet" : "direct.passwordNone")
+        passwordClearButton.isHidden = !hasPassword
+    }
+
+    private func showFeedback(_ message: String?) {
+        feedbackLabel.stringValue = message ?? ""
+        feedbackLabel.isHidden = message == nil
+    }
+
+    private func applyPort() {
+        guard !portApplying else { return }
+        guard let value = Int(portField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)),
+              DirectNetworkConfig.isValidPort(value) else {
+            showFeedback(AppLanguage.shared.t("direct.portInvalid"))
+            return
+        }
+        portApplying = true
+        portApplyButton.isEnabled = false
+        portGen &+= 1
+        let gen = portGen
+        showFeedback(nil)
+        onSetPort(UInt16(value)) { [weak self] err in
+            guard let self else { return }
+            self.portApplying = false
+            self.portApplyButton.isEnabled = true
+            guard self.portGen == gen, self.isViewLoaded, self.view.window != nil else { return }
+            if let err {
+                self.showFeedback(err)
+            } else {
+                self.port = UInt16(value)
+                self.rebuildNetworks()
+            }
+        }
+    }
+
+    private func applyPassword() {
+        guard !passwordApplying else { return }
+        let value = passwordField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else {
+            showFeedback(AppLanguage.shared.t("direct.passwordPlaceholder"))
+            return
+        }
+        passwordApplying = true
+        passwordSaveButton.isEnabled = false
+        passwordClearButton.isEnabled = false
+        passwordGen &+= 1
+        let gen = passwordGen
+        showFeedback(nil)
+        onSetPassword(value) { [weak self] err in
+            guard let self else { return }
+            self.passwordApplying = false
+            self.passwordSaveButton.isEnabled = true
+            self.passwordClearButton.isEnabled = true
+            guard self.passwordGen == gen, self.isViewLoaded, self.view.window != nil else { return }
+            if let err {
+                self.showFeedback(err)
+            } else {
+                self.passwordField.stringValue = ""
+                self.hasPassword = true
+                self.updatePasswordControls()
+            }
+        }
+    }
+
+    private func clearPassword() {
+        guard !passwordApplying, hasPassword else { return }
+        passwordApplying = true
+        passwordSaveButton.isEnabled = false
+        passwordClearButton.isEnabled = false
+        passwordGen &+= 1
+        let gen = passwordGen
+        showFeedback(nil)
+        onSetPassword("") { [weak self] err in
+            guard let self else { return }
+            self.passwordApplying = false
+            self.passwordSaveButton.isEnabled = true
+            self.passwordClearButton.isEnabled = true
+            guard self.passwordGen == gen, self.isViewLoaded, self.view.window != nil else { return }
+            if let err {
+                self.showFeedback(err)
+            } else {
+                self.hasPassword = false
+                self.passwordField.stringValue = ""
+                self.updatePasswordControls()
+            }
         }
     }
 
@@ -525,7 +674,7 @@ final class DirectShareCard: NSObject {
     private let interfacePicker = HubActionControl()
     private let interfaceLabel = HubTheme.makeLabel("", size: 12.5, weight: .medium, monospaced: true)
     private let interfaceChevron = HubTheme.makeSymbolView("chevron.up.down", size: 10, weight: .semibold, tint: .secondaryLabelColor)
-    private let networkSettingsButton = ModernButton(variant: .icon, compact: false, leadingSymbol: "gearshape")
+    let networkSettingsButton = ModernButton(variant: .icon, compact: false, leadingSymbol: "gearshape")
     private let copyButton = ModernButton(variant: .primary, compact: false)
     private let rotateButton = ModernButton(variant: .icon, compact: false, leadingSymbol: "arrow.clockwise")
     private let aiCopyButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("ai.copy"))
@@ -545,30 +694,7 @@ final class DirectShareCard: NSObject {
         super.init()
         view.translatesAutoresizingMaskIntoConstraints = false
 
-        portPill.wantsLayer = true
-        portPill.translatesAutoresizingMaskIntoConstraints = false
-        portPill.isPill = true
-        portPill.tracksHover = true
-        portPill.customAccessibilityLabel = AppLanguage.shared.t("direct.portTitle")
-        portLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        portPill.addSubview(portLabel)
-        portLabel.pinEdges(to: portPill, horizontal: 7, vertical: 2)
-        portPill.hoverLabel = portLabel
-        portPill.hoverFill = (.labelColor, 0.06, 0.11)
-        portPill.onClick = { [weak self] in self?.togglePortPopover() }
-
-        passwordPill.wantsLayer = true
-        passwordPill.translatesAutoresizingMaskIntoConstraints = false
-        passwordPill.isPill = true
-        passwordPill.tracksHover = true
-        passwordPill.customAccessibilityRole = .button
-        passwordPill.addSubview(passwordLabel)
-        passwordLabel.pinEdges(to: passwordPill, horizontal: 7, vertical: 2)
-        passwordPill.hoverLabel = passwordLabel
-        passwordPill.hoverFill = (.labelColor, 0.06, 0.11)
-        passwordPill.onClick = { [weak self] in self?.togglePasswordPopover() }
-
-        let titleRow = HubTheme.makeStack([titleLabel, portPill, passwordPill], orientation: .horizontal, alignment: .centerY, spacing: 6)
+        let titleRow = HubTheme.makeStack([titleLabel], orientation: .horizontal, alignment: .centerY, spacing: 6)
         subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let headerTextStack = HubTheme.makeStack([titleRow, subtitleLabel], orientation: .vertical, alignment: .leading, spacing: 2)
@@ -600,7 +726,6 @@ final class DirectShareCard: NSObject {
         interfacePicker.addSubview(pickerStack)
         pickerStack.pinEdges(to: interfacePicker, horizontal: 10, vertical: 0)
         interfacePicker.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        interfacePicker.widthAnchor.constraint(equalToConstant: 270).isActive = true
         interfacePicker.onAppearance = { ctrl, dark, hovering in
             guard let layer = ctrl.layer else { return }
             if dark {
@@ -631,6 +756,7 @@ final class DirectShareCard: NSObject {
 
         let buttonRow = HubTheme.makeStack([copyButton, rotateButton, networkSettingsButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
         let leftControls = HubTheme.makeStack([noInterfaceLabel, interfacePicker, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
+        leftControls.widthAnchor.constraint(equalToConstant: 260).isActive = true
         leftControls.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         let bodyRow = HubTheme.makeStack([leftControls, HubTheme.makeSpacer(minWidth: 8, priority: .init(1)), qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
 
@@ -688,7 +814,9 @@ final class DirectShareCard: NSObject {
            let editor = popover.contentViewController as? NetworkSettingsViewController {
             editor.update(
                 interfaces: currentInterfaces,
-                disabledNames: Set(currentInterfaces.map(\.name).filter { !enabledInterfaceNames.contains($0) })
+                disabledNames: Set(currentInterfaces.map(\.name).filter { !enabledInterfaceNames.contains($0) }),
+                port: state.directPort,
+                hasPassword: state.directPasswordSet
             )
         }
         if state.directInterfaces.isEmpty {
@@ -803,10 +931,23 @@ final class DirectShareCard: NSObject {
             interfaces: currentInterfaces,
             disabledNames: disabled,
             port: currentPort,
+            hasPassword: hasPassword,
             onToggle: { [weak self] name, enabled in self?.onToggleInterface?(name, enabled) },
+            onSetPort: { [weak self] port, done in
+                guard let self, let handler = self.onSetPort else { done(nil); return }
+                handler(port, done)
+            },
+            onSetPassword: { [weak self] password, done in
+                guard let self, let handler = self.onSetPassword else { done(nil); return }
+                handler(password, done)
+            },
             onDismiss: { [weak popover] in popover?.close() }
         )
         popover.show(relativeTo: networkSettingsButton.bounds, of: networkSettingsButton, preferredEdge: .maxY)
         networkPopover = popover
+    }
+
+    func closeNetworkSettingsPopover() {
+        networkPopover?.close()
     }
 }

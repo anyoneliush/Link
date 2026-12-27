@@ -149,7 +149,7 @@ enum UITestHarness {
         check(vc.permissionsBanner.view.isHidden && !vc.shareCard.isHidden, "smoke-share")
         check(!vc.directCard.view.isHidden, "smoke-direct-card")
 
-        check(vc.directCard.portPill.accessibilityPerformPress(), "smoke-popover-open")
+        check(vc.directCard.networkSettingsButton.accessibilityPerformPress(), "smoke-popover-open")
         pump(0.02)
         if let cmdQ = NSEvent.keyEvent(
             with: .keyDown,
@@ -165,17 +165,14 @@ enum UITestHarness {
         ) {
             check(!(NSApp.keyWindow?.performKeyEquivalent(with: cmdQ) ?? false), "smoke-popover-cmdq-fallthrough")
         }
-        check(vc.directCard.portPill.accessibilityPerformPress(), "smoke-popover-close")
+        check(vc.directCard.networkSettingsButton.accessibilityPerformPress(), "smoke-popover-close")
 
         model.performBatch {
             model.directEnabled = false
             model.directError = "Port in use"
         }
         win.layoutIfNeeded()
-        check(!vc.directCard.portPill.isHidden, "smoke-disabled-port-visible")
-        check(vc.directCard.portPill.accessibilityPerformPress(), "smoke-disabled-popover-open")
-        pump(0.02)
-        check(vc.directCard.portPill.accessibilityPerformPress(), "smoke-disabled-popover-close")
+        check(vc.directCard.networkSettingsButton.isHiddenOrHasHiddenAncestor, "smoke-disabled-settings-hidden")
 
         model.performBatch {
             model.directEnabled = true
@@ -328,7 +325,7 @@ enum UITestHarness {
             switch op {
             case 0:
                 if isOpen {
-                    if popoverOpen { vc.directCard.togglePortPopover(); popoverOpen = false }
+                    if popoverOpen { vc.directCard.closeNetworkSettingsPopover(); popoverOpen = false }
                     win.close()
                     isOpen = false
                 } else {
@@ -355,9 +352,10 @@ enum UITestHarness {
                     model.directAllInterfaces = noIf ? [] : ifaces
                     model.directError = hasErr ? "Port in use" : nil
                 }
+                if !on { vc.directCard.closeNetworkSettingsPopover(); popoverOpen = false }
             case 5:
-                if isOpen && model.screenRecording && model.accessibility {
-                    vc.directCard.togglePortPopover()
+                if isOpen && model.directEnabled && model.screenRecording && model.accessibility {
+                    vc.directCard.toggleNetworkSettingsPopover()
                     popoverOpen.toggle()
                 }
             case 6:
@@ -379,7 +377,7 @@ enum UITestHarness {
             if step & 15 == 0 { pump(0.002) }
         }
 
-        if popoverOpen { vc.directCard.togglePortPopover() }
+        if popoverOpen { vc.directCard.closeNetworkSettingsPopover() }
         if !isOpen { delegate.showMainWindow(refreshPeers: false) }
         win.layoutIfNeeded()
         checkInvariants(win, "fuzz-final")
