@@ -42,6 +42,17 @@ extension AppDelegate {
         UNUserNotificationCenter.current().setNotificationCategories([category])
     }
 
+    func requestNotificationPermissionIfNeeded() {
+        Task { [weak self] in
+            guard self != nil else { return }
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            if settings.authorizationStatus == .notDetermined {
+                _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            }
+        }
+    }
+
     func presentConnectNotification(_ info: DirectConnectRequest) async -> Bool {
         let center = UNUserNotificationCenter.current()
         var settings = await center.notificationSettings()
@@ -151,12 +162,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         #endif
         if interactiveApprovals {
             Self.registerConnectNotificationCategory()
+            requestNotificationPermissionIfNeeded()
             Task { [weak self] in
                 guard let self else { return }
-                let settings = await UNUserNotificationCenter.current().notificationSettings()
-                if settings.authorizationStatus == .notDetermined {
-                    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-                }
                 await self.directApprovals.setNotifier { [weak self] info in
                     guard let self else { return false }
                     return await self.presentConnectNotification(info)
@@ -280,6 +288,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 self.startupError = error.localizedDescription
             }
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
+        if UITestHarness.isEnabled(CommandLine.arguments) { return }
+        #endif
+        guard !CommandLine.arguments.contains("--headless") else { return }
+        requestNotificationPermissionIfNeeded()
     }
 
     var mainWindow: MainWindowController?
