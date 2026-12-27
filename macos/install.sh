@@ -23,7 +23,7 @@ if [ "\$#" -eq 0 ]; then
     if /usr/bin/pgrep -f "^\$BIN( |\$)" >/dev/null 2>&1; then
         exec "\$BIN"
     fi
-    exec /usr/bin/open -a "\$APP"
+    exec "\$BIN" start
 fi
 exec "\$BIN" "\$@"
 EOF

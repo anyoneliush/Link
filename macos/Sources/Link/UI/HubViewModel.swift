@@ -375,25 +375,29 @@ final class HubViewModel {
 
     /// Browse for other Link clients without touching the local Direct listener or
     /// permission state. Discovery runs off the main actor so the GUI stays responsive.
+    nonisolated static func discoverOnlineDevicesNow() -> [HubOnlineDevice] {
+        let myID = ClientIdentity.normalize(SettingsStore.loadClientID())
+        return DirectHostBrowser.discover(timeout: 1.0)
+            .filter { ClientIdentity.normalize($0.clientID) != myID }
+            .map { device -> HubOnlineDevice in
+                let options = LinkCLI.connectionAddressCandidates(for: device)
+                return HubOnlineDevice(
+                    key: device.clientID ?? "\(device.name.lowercased())|\(device.host)",
+                    host: device,
+                    addressOptions: options,
+                    selectedAddress: options.first ?? device.host
+                )
+            }
+    }
+
     func refreshOnlineDevices(force: Bool = false) {
         let now = Date()
         if devicesDiscoveryInFlight { return }
         if !force, now.timeIntervalSince(lastDevicesDiscovery) < 4 { return }
         devicesDiscoveryInFlight = true
         lastDevicesDiscovery = now
-        let myID = ClientIdentity.normalize(SettingsStore.loadClientID())
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let found = DirectHostBrowser.discover(timeout: 1.0)
-                .filter { ClientIdentity.normalize($0.clientID) != myID }
-                .map { device -> HubOnlineDevice in
-                    let options = LinkCLI.connectionAddressCandidates(for: device)
-                    return HubOnlineDevice(
-                        key: device.clientID ?? "\(device.name.lowercased())|\(device.host)",
-                        host: device,
-                        addressOptions: options,
-                        selectedAddress: options.first ?? device.host
-                    )
-                }
+            let found = HubViewModel.discoverOnlineDevicesNow()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.devicesDiscoveryInFlight = false

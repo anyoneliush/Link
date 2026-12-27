@@ -282,22 +282,22 @@ enum UITestHarness {
         model.serviceHooks = hooks
         model.refreshLocal()
         win.layoutIfNeeded()
-        check(vc.launchAtLoginCheckbox.state == .off && vc.remoteUnlockCheckbox.state == .off, "smoke-service-initial")
+        check(!model.launchAtLogin && !model.lockScreenAccess, "smoke-service-initial")
 
-        vc.launchAtLoginCheckbox.performClick(nil)
+        model.setLaunchAtLogin(true)
         pumpUntil(timeout: 3.0) { NonModalAlert.activeAlert(tag: "launch-at-login-error") != nil }
         guard let launchAlert = NonModalAlert.activeAlert(tag: "launch-at-login-error") else {
             fail("smoke-launch-alert-missing")
         }
         check(launchAlert.messageText == AppLanguage.t("alert.launchAtLoginFailed"), "smoke-launch-alert-title")
-        check(vc.launchAtLoginCheckbox.state == .off, "smoke-launch-reverted")
+        check(!model.launchAtLogin, "smoke-launch-reverted")
         check(NonModalAlert.clickButton(tag: "launch-at-login-error", index: 1), "smoke-launch-copy-ai")
         let launchCopied = NSPasteboard.general.string(forType: .string) ?? ""
         check(launchCopied.contains("SMAppServiceErrorDomain (1)") && launchCopied.contains("status=notRegistered"), "smoke-launch-ai-payload")
 
         launchStatus = .requiresApproval
         win.makeKeyAndOrderFront(nil)
-        vc.launchAtLoginCheckbox.performClick(nil)
+        model.setLaunchAtLogin(true)
         pumpUntil(timeout: 3.0) { launchAlert.informativeText == AppLanguage.t("alert.loginItemRequiresApproval") }
         check(
             launchAlert.informativeText == AppLanguage.t("alert.loginItemRequiresApproval"),
@@ -310,25 +310,25 @@ enum UITestHarness {
         launchStatus = .notRegistered
         NonModalAlert.dismiss(tag: "launch-at-login-error")
 
-        vc.remoteUnlockCheckbox.performClick(nil)
+        model.setLockScreenAccess(true)
         pumpUntil(timeout: 3.0) { NonModalAlert.activeAlert(tag: "remote-unlock-error") != nil }
         guard let daemonAlert = NonModalAlert.activeAlert(tag: "remote-unlock-error") else {
             fail("smoke-daemon-alert-missing")
         }
         check(daemonAlert.messageText == AppLanguage.t("alert.remoteUnlockFailed"), "smoke-daemon-alert-title")
-        check(vc.remoteUnlockCheckbox.state == .off, "smoke-daemon-reverted")
+        check(!model.lockScreenAccess, "smoke-daemon-reverted")
         check(NonModalAlert.clickButton(tag: "remote-unlock-error", index: 1), "smoke-daemon-copy-ai")
         let daemonCopied = NSPasteboard.general.string(forType: .string) ?? ""
         check(daemonCopied.contains("SMAppServiceErrorDomain (2)") && daemonCopied.contains(PrivilegedDaemonService.plistName), "smoke-daemon-ai-payload")
         NonModalAlert.dismiss(tag: "remote-unlock-error")
 
         shouldFail = false
-        vc.launchAtLoginCheckbox.performClick(nil)
-        vc.remoteUnlockCheckbox.performClick(nil)
-        pumpUntil { vc.launchAtLoginCheckbox.state == .on && vc.remoteUnlockCheckbox.state == .on }
+        model.setLaunchAtLogin(true)
+        model.setLockScreenAccess(true)
+        pumpUntil { model.launchAtLogin && model.lockScreenAccess }
         check(NonModalAlert.activeAlert(tag: "launch-at-login-error") == nil, "smoke-launch-ok-no-alert")
         check(NonModalAlert.activeAlert(tag: "remote-unlock-error") == nil, "smoke-daemon-ok-no-alert")
-        check(vc.launchAtLoginCheckbox.state == .on && vc.remoteUnlockCheckbox.state == .on, "smoke-service-enabled")
+        check(model.launchAtLogin && model.lockScreenAccess, "smoke-service-enabled")
     }
 
     private static func runFuzz(_ delegate: AppDelegate, seed: UInt64, steps: Int) {

@@ -24,6 +24,7 @@ final class OnlineDevicesView: NSView {
         outer.pinEdges(to: self)
         card.addSubview(listStack)
         listStack.pinEdges(to: card, inset: 12)
+        emptyLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 31).isActive = true
     }
 
     required convenience init?(coder: NSCoder) { fatalError() }

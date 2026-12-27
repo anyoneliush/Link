@@ -236,7 +236,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let presentation = Task { @MainActor [weak self] in
             guard let self else { return }
             let status = await PlatformStatusCache.shared.snapshot()
-            if !loginLaunch { self.showMainWindow(refreshPeers: false, initialStatus: status) }
+            if !loginLaunch {
+                #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
+                let initialDevices = uiTestMode ? [] : await Self.preloadOnlineDevices()
+                #else
+                let initialDevices = await Self.preloadOnlineDevices()
+                #endif
+                self.showMainWindow(refreshPeers: false, initialStatus: status, initialDevices: initialDevices)
+            }
             #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
             if uiTestMode { return }
             #endif
@@ -345,9 +352,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         showMainWindow(refreshPeers: true)
     }
 
-    func showMainWindow(refreshPeers: Bool, initialStatus: PlatformStatusCache.Snapshot? = nil) {
+    private static func preloadOnlineDevices() async -> [HubOnlineDevice] {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: HubViewModel.discoverOnlineDevicesNow())
+            }
+        }
+    }
+
+    func showMainWindow(
+        refreshPeers: Bool,
+        initialStatus: PlatformStatusCache.Snapshot? = nil,
+        initialDevices: [HubOnlineDevice] = []
+    ) {
         if mainWindow == nil {
             let model = HubViewModel(host: host, updater: updater, initialStatus: initialStatus)
+            model.onlineDevices = initialDevices
             mainWindow = MainWindowController(model: model)
         }
         mainWindow?.show(refreshPeers: refreshPeers)

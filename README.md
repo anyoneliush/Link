@@ -27,10 +27,11 @@ Direct Network uses plain HTTP. **Never expose the Direct port to the public int
 Local service management:
 
 ```sh
-lk                         # Running: print status without opening GUI; stopped: launch Link GUI
-lk start [--headless]      # Start the local host and print status
+lk                         # Running: print status; stopped: start the background service
+lk gui                     # Open/focus the control window for the running service
+lk start                   # Start the background service (no window)
 lk stop                    # Stop the local host
-lk restart                 # Restart the local host
+lk restart                 # Restart the background service
 lk status                  # Running state, Direct URLs, displays, permissions, sessions
 ```
 
@@ -48,9 +49,11 @@ Each Link device creates a stable 8-character hexadecimal **client ID** (`client
 
 `lk cc <client>` asks a running Link GUI on the target for interactive approval: the target shows a macOS notification with **同意 / 拒绝**, and the CLI waits for approval before opening a browser with a single-use grant. A headless/older host has no interactive approval, so `lk cc` falls back to opening the login page. Use `--print` to print the plain base URL without sending a notification.
 
+The background host is the primary process: `lk start` launches it headless and it keeps serving Direct/Web/CLI after the control window is closed. The GUI window is an on-demand dashboard (`lk gui`); closing it only stops polling, not the service. `lk` with no arguments starts the headless service when stopped and otherwise just prints status. `lk stop` stops the service completely.
+
 On macOS, the Direct access token is one-time: a successful token login (`http://host:port/?token=XXXXXX`, the legacy `/t/` alias, or the login page) immediately rotates and persists a new six-character token. Login creates a separate random HttpOnly session cookie. A session stays valid indefinitely while its live remote connection sends heartbeats; after disconnect the same cookie can resume within five minutes, then expires. Host restart clears all sessions. An optional `directNetwork.password` in `settings.json` is a persistent password accepted through the login page/POST only; it never goes in a URL and never rotates the one-time token. Token or password both issue a fresh random session. HTTPS is not implemented yet, so a fixed password is only appropriate on an already encrypted overlay such as EasyTier/ZeroTier, not plain Wi-Fi/LAN. Windows/Linux still use the previous reusable-token implementation. `lk wkc` accepts a cached/discovered client ID or name, or a raw MAC address, and sends a LAN Wake-on-LAN magic packet. Direct Network configuration, virtual displays, and updates remain in the Link app/Web UI; they are not part of the minimal `lk` CLI.
 
-The macOS **Start Service** card header is just the title (plus enable switch); the address picker below shows one `LAN/TUN · IP` label and chooses the address to display/copy. A gear button in the action row opens the settings popover: the top section has a uniform default port and persistent-password set/clear controls; below, each interface row has its own port field and enabled/disabled switch. Only enabled interfaces are bound and advertised, each on its own port (`directNetwork.interfacePorts[name]`, falling back to `directNetwork.port`); separating the window width also keeps the QR badge next to the left address column. Interface labels distinguish `LAN` from `TUN` (utun/feth/wg/ZeroTier/EasyTier/etc). Loopback is kept only for local diagnostics; it is never advertised. The web login page has a masked password field (`type=password`) and a separate six-cell one-time code form; either credential authenticates.
+The macOS **Start Service** card header is just the title (plus enable switch) with the version/update control on the titlebar right; the address picker below shows one `LAN/TUN · IP` label and chooses the address to display/copy. A gear button in the action row opens the settings popover: the top section has a uniform default port, persistent-password set/clear controls, and the Remote Unlock / Launch at Login switches; below, each interface row has its own port field and enabled/disabled switch. The footer was removed: version/update is in the titlebar and only a display error message remains in the body. Only enabled interfaces are bound and advertised, each on its own port (`directNetwork.interfacePorts[name]`, falling back to `directNetwork.port`); separating the window width also keeps the QR badge next to the left address column. Interface labels distinguish `LAN` from `TUN` (utun/feth/wg/ZeroTier/EasyTier/etc). Loopback is kept only for local diagnostics; it is never advertised. The web login page has a masked password field (`type=password`) and a separate six-cell one-time code form; either credential authenticates.
 Below the share card, the GUI lists online Link clients discovered over mDNS, one row per device with a **Connect** button. The displayed address is chosen from this Mac's perspective (the local interface's matching subnet first), not the peer's first advertised address; if several local-reachable addresses exist, click the address to switch and the chosen one is probed first on Connect. Connect works even when this Mac has not granted Screen Recording/Accessibility and uses the same target-side approval flow as `lk cc`, then opens the single-use grant URL in the browser.
 
 ## Build from source

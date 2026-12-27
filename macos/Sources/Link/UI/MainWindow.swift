@@ -30,16 +30,13 @@ final class HubViewController: NSViewController {
     let directCard = DirectShareCard()
     let onlineDevicesView = OnlineDevicesView()
 
-    // Footer
-    private let footerBar = ThemedView(style: .footerBar)
+    // Titlebar version/update control
     private let footerUpdateBox = NSView()
     private(set) var currentFooterUpdateView: NSView?
     private var lastFooterUpdaterState: AppUpdater.State?
     private var lastFooterLanguageCode: String?
     private var lastFooterAppVersion: String?
     private let displayErrorLabel = HubTheme.makeLabel("", size: 12, color: .systemRed)
-    let remoteUnlockCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
 
     private var observers: [NSObjectProtocol] = []
     private var renderedState: HubState?
@@ -89,6 +86,12 @@ final class HubViewController: NSViewController {
 
         titlebarBar.addSubview(statusPill)
 
+        footerUpdateBox.translatesAutoresizingMaskIntoConstraints = false
+        footerUpdateBox.setContentHuggingPriority(.required, for: .horizontal)
+        footerUpdateBox.setContentCompressionResistancePriority(.init(490), for: .horizontal)
+        footerUpdateBox.pinSize(height: 24)
+        titlebarBar.addSubview(footerUpdateBox)
+
         NSLayoutConstraint.activate([
             titlebarContainer.topAnchor.constraint(equalTo: rootView.topAnchor),
             titlebarContainer.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
@@ -101,7 +104,9 @@ final class HubViewController: NSViewController {
             titlebarBar.heightAnchor.constraint(equalToConstant: 36),
 
             statusPill.centerXAnchor.constraint(equalTo: titlebarBar.centerXAnchor),
-            statusPill.centerYAnchor.constraint(equalTo: titlebarBar.centerYAnchor)
+            statusPill.centerYAnchor.constraint(equalTo: titlebarBar.centerYAnchor),
+            footerUpdateBox.trailingAnchor.constraint(equalTo: titlebarBar.trailingAnchor, constant: -14),
+            footerUpdateBox.centerYAnchor.constraint(equalTo: titlebarBar.centerYAnchor)
         ])
 
         // 2. ScrollView & Body
@@ -129,50 +134,14 @@ final class HubViewController: NSViewController {
         bodyStack.addArrangedSubview(shareSection)
         bodyStack.addArrangedSubview(onlineDevicesView)
 
-        // 3. Footer Divider & Footer Bar
-        let footerDivider = HubTheme.makeDivider(alpha: 0.5)
-        rootView.addSubview(footerDivider)
-        rootView.addSubview(footerBar)
-
-        footerUpdateBox.translatesAutoresizingMaskIntoConstraints = false
-        footerUpdateBox.setContentHuggingPriority(.required, for: .horizontal)
-        footerUpdateBox.setContentCompressionResistancePriority(.init(490), for: .horizontal)
-        footerUpdateBox.pinSize(height: 24)
-
         displayErrorLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        for (cb, action) in [(remoteUnlockCheckbox, #selector(toggleRemoteUnlock(_:))), (launchAtLoginCheckbox, #selector(toggleLaunchAtLogin(_:)))] {
-            cb.target = self
-            cb.action = action
-            cb.translatesAutoresizingMaskIntoConstraints = false
-            cb.lineBreakMode = .byTruncatingTail
-            cb.setContentHuggingPriority(.required, for: .horizontal)
-            cb.setContentCompressionResistancePriority(.init(480), for: .horizontal)
-        }
-
-        let footerStack = HubTheme.makeStack([
-            footerUpdateBox,
-            displayErrorLabel,
-            HubTheme.makeSpacer(),
-            remoteUnlockCheckbox,
-            launchAtLoginCheckbox
-        ], orientation: .horizontal, alignment: .centerY, spacing: 12)
-        footerBar.addSubview(footerStack)
-        footerStack.pinEdges(to: footerBar, horizontal: 18, vertical: 12)
+        bodyStack.addArrangedSubview(displayErrorLabel)
 
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: titlebarContainer.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: footerDivider.topAnchor),
-
-            footerDivider.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            footerDivider.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            footerDivider.bottomAnchor.constraint(equalTo: footerBar.topAnchor),
-
-            footerBar.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            footerBar.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            footerBar.bottomAnchor.constraint(equalTo: rootView.bottomAnchor)
+            scrollView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor)
         ])
     }
 
@@ -195,6 +164,12 @@ final class HubViewController: NSViewController {
         directCard.onSetPassword = { [weak self] password, done in
             guard let self else { done(nil); return }
             self.model.setDirectPassword(password, completion: done)
+        }
+        directCard.onSetLockScreenAccess = { [weak self] enabled in
+            self?.model.setLockScreenAccess(enabled)
+        }
+        directCard.onSetLaunchAtLogin = { [weak self] enabled in
+            self?.model.setLaunchAtLogin(enabled)
         }
         onlineDevicesView.onConnect = { [weak self] device in
             self?.model.connect(to: device)
@@ -261,21 +236,9 @@ final class HubViewController: NSViewController {
             lang: lang
         )
 
-        // Footer
         updateFooterUpdaterControl(state: state, lang: lang)
         displayErrorLabel.stringValue = state.displayError ?? ""
         displayErrorLabel.isHidden = (state.displayError == nil)
-
-        let checkboxAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12.5),
-            .foregroundColor: NSColor.secondaryLabelColor
-        ]
-        remoteUnlockCheckbox.attributedTitle = NSAttributedString(string: lang.t("footer.remoteUnlock"), attributes: checkboxAttrs)
-        remoteUnlockCheckbox.state = state.lockScreenAccess ? .on : .off
-        remoteUnlockCheckbox.toolTip = lang.t("footer.remoteUnlockHelp")
-
-        launchAtLoginCheckbox.attributedTitle = NSAttributedString(string: lang.t("footer.launchAtLogin"), attributes: checkboxAttrs)
-        launchAtLoginCheckbox.state = state.launchAtLogin ? .on : .off
 
         notifyDesiredHeight()
     }
@@ -398,8 +361,7 @@ final class HubViewController: NSViewController {
         rootView.layoutSubtreeIfNeeded()
         documentView.layoutSubtreeIfNeeded()
         let scrollContentHeight = documentView.fittingSize.height
-        let footerHeight = max(44, footerBar.fittingSize.height + 1)
-        return scrollContentHeight + HubTheme.titlebarHeight + footerHeight
+        return scrollContentHeight + HubTheme.titlebarHeight
     }
 
     private func notifyDesiredHeight() {
@@ -409,15 +371,4 @@ final class HubViewController: NSViewController {
         }
     }
 
-    @objc private func toggleRemoteUnlock(_ sender: NSButton) {
-        let desired = sender.state == .on
-        render(model.makeState(), force: true)
-        model.setLockScreenAccess(desired)
-    }
-
-    @objc private func toggleLaunchAtLogin(_ sender: NSButton) {
-        let desired = sender.state == .on
-        render(model.makeState(), force: true)
-        model.setLaunchAtLogin(desired)
-    }
 }

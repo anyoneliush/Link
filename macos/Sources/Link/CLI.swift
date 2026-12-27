@@ -46,6 +46,8 @@ enum LinkCLI {
             code = 0
         case "start":
             code = runStart(args: rest)
+        case "gui", "open":
+            code = runGui()
         case "stop":
             code = runStop()
         case "restart":
@@ -71,8 +73,9 @@ enum LinkCLI {
         Link - Direct remote desktop over LAN / VPN
 
         Usage:
-          lk                         Open the Link desktop window
-          lk start [--headless]      Launch host in background and wait until ready
+          lk                         Show service status (starts the background service if stopped)
+          lk gui                     Open the control window for the running service
+          lk start                   Start the background service (no window)
           lk stop                    Stop the running Link host
           lk restart                 Stop and relaunch the local Link host
           lk status                  Show host status, URLs, displays, and sessions
@@ -139,6 +142,21 @@ enum LinkCLI {
             Thread.sleep(forTimeInterval: 0.1)
         }
         return runStart(args: [])
+    }
+
+    @inline(never)
+    private static func runGui() -> Int32 {
+        if fetchStatus() == nil {
+            let code = runStart(args: [])
+            if code != 0 { return code }
+        }
+        let appURL = resolveAppBundleURL()
+        do {
+            let status = try runOpen(["-a", appURL.path])
+            return status == 0 ? 0 : failC("Could not open the Link control window.")
+        } catch {
+            return fail("Could not open Link: " + error.localizedDescription)
+        }
     }
 
     @inline(never)

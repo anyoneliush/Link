@@ -95,3 +95,7 @@ HEADED=1 node tests/e2e/viewer.mjs "$HOST_URL/display/virtual" --fixture
 ## Credits
 
 Link is a fork of [TailRemote](https://github.com/LewisOrton/tailremote) by Lewis Orton; original TailRTC/TailRemote copyrights and AGPL-3.0 notices are retained.
+
+- Service-first model: the app binary is the host service. `lk start` launches it with `--headless`; opening the app/`lk gui` sends LaunchServices reopen to that same process, which shows the control window without creating another host. Closing the window leaves the service/host running. Bare `lk` (via the installed wrapper) starts headless when stopped and prints status when running; `lk gui` opens the window.
+- Startup avoids peer-discovery jitter: the first `DirectHostBrowser.discover` runs before the first window is created (in the presentation task, outside UI-test mode), and the empty OnlineDevicesView reserves one row of height. The initial window is laid out with the discovered device list already populated; later 4-second refreshes only update in place.
+- Remote Unlock and Launch at Login are settings-popover rows (NSSwitch). The footer bar is removed; the version/update button lives at the titlebar trailing edge and a display error label sits at the end of the body stack. Version `direct.title` is renamed to Start Service and the subtitle stays visible in both enabled and disabled states.

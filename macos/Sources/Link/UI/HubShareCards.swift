@@ -416,7 +416,13 @@ final class NetworkSettingsViewController: NSViewController {
     private let onSetPort: (UInt16, @escaping @MainActor (String?) -> Void) -> Void
     private var hasPassword: Bool
     private let onSetPassword: (String, @escaping @MainActor (String?) -> Void) -> Void
+    private var lockScreenAccess: Bool
+    private var launchAtLogin: Bool
+    private let onSetLockScreenAccess: (Bool) -> Void
+    private let onSetLaunchAtLogin: (Bool) -> Void
     private let onDismiss: () -> Void
+    private let lockScreenSwitch = NSSwitch()
+    private let launchAtLoginSwitch = NSSwitch()
     private let networkStack = HubTheme.makeStack(orientation: .vertical, alignment: .leading, spacing: 8)
     private let portField = NSTextField()
     private let portApplyButton = ModernButton(variant: .primary, compact: true)
@@ -437,10 +443,14 @@ final class NetworkSettingsViewController: NSViewController {
         port: UInt16,
         interfacePorts: [String: UInt16],
         hasPassword: Bool,
+        lockScreenAccess: Bool,
+        launchAtLogin: Bool,
         onToggle: @escaping (String, Bool) -> Void,
         onSetInterfacePort: @escaping (String, UInt16) -> Void,
         onSetPort: @escaping (UInt16, @escaping @MainActor (String?) -> Void) -> Void,
         onSetPassword: @escaping (String, @escaping @MainActor (String?) -> Void) -> Void,
+        onSetLockScreenAccess: @escaping (Bool) -> Void,
+        onSetLaunchAtLogin: @escaping (Bool) -> Void,
         onDismiss: @escaping () -> Void
     ) {
         self.interfaces = interfaces
@@ -448,10 +458,14 @@ final class NetworkSettingsViewController: NSViewController {
         self.port = port
         self.interfacePorts = interfacePorts
         self.hasPassword = hasPassword
+        self.lockScreenAccess = lockScreenAccess
+        self.launchAtLogin = launchAtLogin
         self.onToggle = onToggle
         self.onSetInterfacePort = onSetInterfacePort
         self.onSetPort = onSetPort
         self.onSetPassword = onSetPassword
+        self.onSetLockScreenAccess = onSetLockScreenAccess
+        self.onSetLaunchAtLogin = onSetLaunchAtLogin
         self.onDismiss = onDismiss
         super.init(nibName: nil, bundle: nil)
     }
@@ -484,6 +498,19 @@ final class NetworkSettingsViewController: NSViewController {
         let passwordRow = HubTheme.makeStack([passwordField, passwordButtons], orientation: .vertical, alignment: .leading, spacing: 8)
         passwordField.widthAnchor.constraint(equalToConstant: 276).isActive = true
 
+        func serviceRow(titleKey: String, helpKey: String?, control: NSSwitch, tag: Int) -> NSStackView {
+            let label = HubTheme.makeLabel(lang.t(titleKey), size: 12.5, weight: .medium)
+            if let helpKey { label.toolTip = lang.t(helpKey) }
+            control.controlSize = .small
+            control.tag = tag
+            control.target = self
+            control.action = #selector(serviceSwitchChanged(_:))
+            control.setContentHuggingPriority(.required, for: .horizontal)
+            return HubTheme.makeStack([label, HubTheme.makeSpacer(priority: .init(1)), control], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        }
+        let lockScreenRow = serviceRow(titleKey: "footer.remoteUnlock", helpKey: "footer.remoteUnlockHelp", control: lockScreenSwitch, tag: 0)
+        let launchAtLoginRow = serviceRow(titleKey: "footer.launchAtLogin", helpKey: nil, control: launchAtLoginSwitch, tag: 1)
+
         let stack = HubTheme.makeStack([
             portTitle,
             portRow,
@@ -491,6 +518,9 @@ final class NetworkSettingsViewController: NSViewController {
             passwordTitle,
             passwordStatusLabel,
             passwordRow,
+            HubTheme.makeDivider(alpha: 0.4),
+            lockScreenRow,
+            launchAtLoginRow,
             HubTheme.makeDivider(alpha: 0.4),
             networkStack,
             feedbackLabel,
@@ -501,19 +531,23 @@ final class NetworkSettingsViewController: NSViewController {
         self.view = container
         rebuildNetworks()
         updatePasswordControls()
+        updateServiceControls()
         feedbackLabel.isHidden = true
     }
 
-    func update(interfaces: [DirectNetworkInterface], disabledNames: Set<String>, port: UInt16, interfacePorts: [String: UInt16], hasPassword: Bool) {
+    func update(interfaces: [DirectNetworkInterface], disabledNames: Set<String>, port: UInt16, interfacePorts: [String: UInt16], hasPassword: Bool, lockScreenAccess: Bool, launchAtLogin: Bool) {
         self.port = port
         self.interfacePorts = interfacePorts
         self.hasPassword = hasPassword
+        self.lockScreenAccess = lockScreenAccess
+        self.launchAtLogin = launchAtLogin
         self.interfaces = interfaces
         self.disabledNames = disabledNames
         guard isViewLoaded else { return }
         if !portApplying { portField.stringValue = String(port) }
         rebuildNetworks()
         updatePasswordControls()
+        updateServiceControls()
     }
 
     private func rebuildNetworks() {
@@ -551,6 +585,21 @@ final class NetworkSettingsViewController: NSViewController {
         let lang = AppLanguage.shared
         passwordStatusLabel.stringValue = lang.t(hasPassword ? "direct.passwordSet" : "direct.passwordNone")
         passwordClearButton.isHidden = !hasPassword
+    }
+
+    private func updateServiceControls() {
+        lockScreenSwitch.state = lockScreenAccess ? .on : .off
+        launchAtLoginSwitch.state = launchAtLogin ? .on : .off
+    }
+
+    @objc private func serviceSwitchChanged(_ sender: NSSwitch) {
+        if sender === lockScreenSwitch {
+            lockScreenAccess = sender.state == .on
+            onSetLockScreenAccess(lockScreenAccess)
+        } else if sender === launchAtLoginSwitch {
+            launchAtLogin = sender.state == .on
+            onSetLaunchAtLogin(launchAtLogin)
+        }
     }
 
     private func showFeedback(_ message: String?) {
@@ -679,6 +728,8 @@ final class DirectShareCard: NSObject {
     var onRotateToken: (() -> Void)?
     var onSetPort: ((UInt16, @escaping @MainActor (String?) -> Void) -> Void)?
     var onSetPassword: ((String, @escaping @MainActor (String?) -> Void) -> Void)?
+    var onSetLockScreenAccess: ((Bool) -> Void)?
+    var onSetLaunchAtLogin: ((Bool) -> Void)?
     var onCopyErrorForAI: (() -> Void)? {
         get { aiCopyButton.onClick }
         set { aiCopyButton.onClick = newValue }
@@ -721,6 +772,8 @@ final class DirectShareCard: NSObject {
     private var passwordPopover: NSPopover?
     private var networkPopover: NSPopover?
     private var hasPassword = false
+    private var lockScreenAccess = false
+    private var launchAtLogin = false
 
     override init() {
         super.init()
@@ -814,6 +867,8 @@ final class DirectShareCard: NSObject {
         portPill.customAccessibilityLabel = "\(lang.t("direct.portTitle")) :\(state.directPort)"
         portPill.toolTip = lang.t("direct.portTooltip")
         hasPassword = state.directPasswordSet
+        lockScreenAccess = state.lockScreenAccess
+        launchAtLogin = state.launchAtLogin
         passwordLabel.stringValue = lang.t(hasPassword ? "direct.passwordSet" : "direct.passwordNone")
         passwordPill.customAccessibilityLabel = passwordLabel.stringValue
         passwordPill.toolTip = lang.t("direct.passwordTitle")
@@ -849,7 +904,9 @@ final class DirectShareCard: NSObject {
                 disabledNames: Set(currentInterfaces.map(\.name).filter { !enabledInterfaceNames.contains($0) }),
                 port: state.directPort,
                 interfacePorts: state.directInterfacePorts,
-                hasPassword: state.directPasswordSet
+                hasPassword: state.directPasswordSet,
+                lockScreenAccess: lockScreenAccess,
+                launchAtLogin: launchAtLogin
             )
         }
         if state.directInterfaces.isEmpty {
@@ -966,6 +1023,8 @@ final class DirectShareCard: NSObject {
             port: currentPort,
             interfacePorts: currentInterfacePorts,
             hasPassword: hasPassword,
+            lockScreenAccess: lockScreenAccess,
+            launchAtLogin: launchAtLogin,
             onToggle: { [weak self] name, enabled in self?.onToggleInterface?(name, enabled) },
             onSetInterfacePort: { [weak self] name, port in self?.onSetInterfacePort?(name, port) },
             onSetPort: { [weak self] port, done in
@@ -976,6 +1035,8 @@ final class DirectShareCard: NSObject {
                 guard let self, let handler = self.onSetPassword else { done(nil); return }
                 handler(password, done)
             },
+            onSetLockScreenAccess: { [weak self] enabled in self?.onSetLockScreenAccess?(enabled) },
+            onSetLaunchAtLogin: { [weak self] enabled in self?.onSetLaunchAtLogin?(enabled) },
             onDismiss: { [weak popover] in popover?.close() }
         )
         popover.show(relativeTo: networkSettingsButton.bounds, of: networkSettingsButton, preferredEdge: .maxY)
