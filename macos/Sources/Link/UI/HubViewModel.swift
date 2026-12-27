@@ -4,6 +4,8 @@ import ServiceManagement
 struct HubOnlineDevice: Equatable {
     let key: String
     let host: DiscoveredLinkHost
+    let addressOptions: [String]
+    var selectedAddress: String
 }
 
 struct HubState: Equatable {
@@ -383,16 +385,27 @@ final class HubViewModel {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let found = DirectHostBrowser.discover(timeout: 1.0)
                 .filter { ClientIdentity.normalize($0.clientID) != myID }
-                .map { device in
-                    HubOnlineDevice(
+                .map { device -> HubOnlineDevice in
+                    let options = LinkCLI.connectionAddressCandidates(for: device)
+                    return HubOnlineDevice(
                         key: device.clientID ?? "\(device.name.lowercased())|\(device.host)",
-                        host: device
+                        host: device,
+                        addressOptions: options,
+                        selectedAddress: options.first ?? device.host
                     )
                 }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.devicesDiscoveryInFlight = false
-                if self.onlineDevices != found { self.onlineDevices = found }
+                let previous = Dictionary(uniqueKeysWithValues: self.onlineDevices.map { ($0.key, $0.selectedAddress) })
+                let merged = found.map { device -> HubOnlineDevice in
+                    var next = device
+                    if let old = previous[device.key], device.addressOptions.contains(old) {
+                        next.selectedAddress = old
+                    }
+                    return next
+                }
+                if self.onlineDevices != merged { self.onlineDevices = merged }
             }
         }
     }
@@ -406,7 +419,7 @@ final class HubViewModel {
         let label = device.host.name
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var approved: URL?
-            if let base = LinkCLI.reachableBaseURL(for: device.host) {
+            if let base = LinkCLI.reachableBaseURL(for: device.host, preferredAddress: device.selectedAddress) {
                 approved = LinkCLI.requestInteractiveApproval(baseURL: base, clientLabel: label) ?? base
             }
             DispatchQueue.main.async { [weak self] in
@@ -422,6 +435,13 @@ final class HubViewModel {
                 self.refreshOnlineDevices(force: true)
             }
         }
+    }
+
+    func selectDeviceAddress(_ key: String, _ address: String) {
+        guard let index = onlineDevices.firstIndex(where: { $0.key == key }),
+              onlineDevices[index].addressOptions.contains(address),
+              onlineDevices[index].selectedAddress != address else { return }
+        onlineDevices[index].selectedAddress = address
     }
 
     func copyDirectURL() {

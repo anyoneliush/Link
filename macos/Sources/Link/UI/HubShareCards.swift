@@ -827,15 +827,9 @@ final class DirectShareCard: NSObject {
             configureAICopyButton(aiCopyButton, copied: state.aiCopiedTarget == .direct, lang: lang)
         } else {
             aiRow.isHidden = true
-            if state.directEnabled {
-                subtitleLabel.stringValue = ""
-                subtitleLabel.isHidden = true
-                subtitleLabel.textColor = .secondaryLabelColor
-            } else {
-                subtitleLabel.isHidden = false
-                subtitleLabel.stringValue = lang.t("direct.inactive")
-                subtitleLabel.textColor = .secondaryLabelColor
-            }
+            subtitleLabel.isHidden = false
+            subtitleLabel.stringValue = lang.t("direct.inactive")
+            subtitleLabel.textColor = .secondaryLabelColor
         }
 
         enableSwitch.state = state.directEnabled ? .on : .off

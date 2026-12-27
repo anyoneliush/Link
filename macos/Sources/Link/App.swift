@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.installMainMenu(on: NSApp)
+        UNUserNotificationCenter.current().delegate = self
         #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
         let uiTestMode = UITestHarness.isEnabled(CommandLine.arguments)
         let serverPort: UInt16 = uiTestMode ? 0 : DirectNetworkConfig.localAPIPort
@@ -152,6 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             Self.registerConnectNotificationCategory()
             Task { [weak self] in
                 guard let self else { return }
+                let settings = await UNUserNotificationCenter.current().notificationSettings()
+                if settings.authorizationStatus == .notDetermined {
+                    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                }
                 await self.directApprovals.setNotifier { [weak self] info in
                     guard let self else { return false }
                     return await self.presentConnectNotification(info)

@@ -199,6 +199,9 @@ final class HubViewController: NSViewController {
         onlineDevicesView.onConnect = { [weak self] device in
             self?.model.connect(to: device)
         }
+        onlineDevicesView.onSelectAddress = { [weak self] key, address in
+            self?.model.selectDeviceAddress(key, address)
+        }
 
         model.onChange = { [weak self] state in self?.render(state) }
 
