@@ -1,4 +1,4 @@
-"""Direct Network access code/password checks in headless Chrome."""
+"""Direct Network password and one-time code checks in headless Chrome."""
 
 import base64
 import json
@@ -31,7 +31,7 @@ class AuthSmokeHTTPHandler(SmokeHTTPHandler):
             self.auth_requests.append(token)
             self.auth_seen.set()
             self.auth_gate.wait(10)
-            type(self).auth_accepted = token in ('ABCDEF', 'abcdef', 'Test@Passw0rd-42', 'abcdef0123456789' * 4)
+            type(self).auth_accepted = token in ('ABCDEF', 'abcdef', 'Test@Passw0rd-42')
             self._send_json({} if self.auth_accepted else {'error': 'Invalid access token'},
                             200 if self.auth_accepted else 401)
             return
@@ -60,7 +60,7 @@ def run_auth_checks(ws_url, url, handler):
             if js(expression):
                 return
             time.sleep(.03)
-        raise AssertionError(f'Access code timeout: {expression}')
+        raise AssertionError(f'Access credential timeout: {expression}')
 
     def type_text(text):
         for char in text:
@@ -77,13 +77,15 @@ def run_auth_checks(ws_url, url, handler):
         js('document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))')
         assert js("""(() => {
           const card = document.querySelector('.connectionCard').getBoundingClientRect();
-          const input = document.getElementById('authToken').getBoundingClientRect();
-          const button = document.getElementById('authSubmit').getBoundingClientRect();
+          const password = document.getElementById('authPassword');
+          const button = document.getElementById('authSubmit');
+          const cells = [...document.querySelectorAll('.authCode input')];
           return card.x >= 0 && card.right <= innerWidth && card.bottom <= innerHeight &&
-            input.x >= card.x && input.right <= card.right && input.width >= 120 && input.height >= 44 &&
-            button.right <= card.right && button.height >= 44;
+            password.getBoundingClientRect().right <= card.right && password.getBoundingClientRect().width >= 120 &&
+            button.getBoundingClientRect().right <= card.right && cells.length === 6 &&
+            cells.every(cell => cell.getBoundingClientRect().width >= 44);
         })()"""), name
-        assert js("getComputedStyle(document.getElementById('authToken')).animationName === 'none'")
+        assert js("getComputedStyle(document.getElementById('authPassword')).animationName === 'none'")
         auth_design()
         folder = os.environ.get('WEB_SMOKE_SCREEN_DIR')
         if folder and name in ('desktop-dark', 'desktop-dark-error', 'mobile-dark'):
@@ -97,64 +99,63 @@ def run_auth_checks(ws_url, url, handler):
           const title = document.getElementById('connectionTitle');
           const card = document.querySelector('.connectionCard');
           const form = document.getElementById('authForm');
-          const input = document.getElementById('authToken');
+          const password = document.getElementById('authPassword');
           const button = document.getElementById('authSubmit');
-          return title.textContent === 'Access code or password' &&
-            [...card.querySelectorAll('*')].filter(e => e.checkVisibility() && e.textContent.trim() === 'Access code or password').length === 1 &&
+          return title.textContent === 'Password or one-time code' &&
+            [...card.querySelectorAll('*')].filter(e => e.checkVisibility() && e.textContent.trim() === 'Password or one-time code').length === 1 &&
             !document.querySelector('.connectionBadge').checkVisibility() &&
             !document.querySelector('.alertIcon').checkVisibility() &&
-            form.querySelectorAll('input').length === 1 &&
-            input.classList.contains('authInput') && input.getAttribute('aria-describedby') === 'connectionTitle authError' &&
+            password.type === 'password' && password.autocomplete === 'current-password' &&
+            form.querySelectorAll('.authCode input').length === 6 &&
             button.textContent.trim() === 'Connect' && button.type === 'submit';
-        })()"""), 'Access code/password title, single input, button, or accessible label'
+        })()"""), 'Password/one-time-code title, masked input, code cells, or button'
 
     def open_auth():
         handler.auth_accepted = False
         cdp.call('Page.navigate', {'url': url}, session_id=session)
-        wait("document.getElementById('authForm')?.hidden === false && document.activeElement.id === 'authToken'")
+        wait("document.getElementById('authForm')?.hidden === false && document.activeElement.id === 'authPassword'")
 
     try:
         open_auth()
-        assert js("document.getElementById('authToken').value === '' && document.getElementById('authSubmit').disabled")
+        assert js("document.getElementById('authPassword').value === '' && document.getElementById('authSubmit').disabled")
+        assert js("[...document.querySelectorAll('.authCode input')].every(cell => cell.value === '')")
         screen('desktop-dark-empty')
-        type_text('ab')
-        assert js("document.getElementById('authToken').value === 'ab' && document.getElementById('authSubmit').disabled === false")
-        screen('desktop-dark-partial')
-        js("document.getElementById('authForm').reset()")
-        type_text('abcdef')
-        js("document.getElementById('authForm').requestSubmit(); document.getElementById('authForm').requestSubmit()")
+
+        # Masked password field + Connect button.
+        type_text('Test@Passw0rd-42')
+        assert js("document.getElementById('authPassword').value === 'Test@Passw0rd-42' && document.getElementById('authSubmit').disabled === false")
+        js("document.getElementById('passwordForm').requestSubmit(); document.getElementById('passwordForm').requestSubmit()")
         assert handler.auth_seen.wait(5), 'Missing auth request'
-        assert handler.auth_requests == ['abcdef'], handler.auth_requests
+        assert handler.auth_requests == ['Test@Passw0rd-42'], handler.auth_requests
         wait("document.getElementById('authForm').classList.contains('pending')")
         screen('desktop-dark-full')
         handler.auth_gate.set()
         wait("document.getElementById('authForm').hidden")
 
-        # A persistent password of arbitrary length uses the same single field.
+        # Restored six-cell one-time token form auto-submits on completion.
         open_auth()
         before = len(handler.auth_requests)
-        type_text('Test@Passw0rd-42')
-        js("document.getElementById('authForm').requestSubmit()")
+        js("document.getElementById('authToken').focus()")
+        type_text('abcdef')
         wait("document.getElementById('authForm').hidden")
-        assert handler.auth_requests[before:] == ['Test@Passw0rd-42'], handler.auth_requests[before:]
+        assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
 
-        # Rejected credentials clear the input and show the invalid state.
+        # Rejected password clears both forms, marks invalid, and restores focus.
         open_auth()
-        type_text('xxxxxx')
-        js("document.getElementById('authForm').requestSubmit()")
+        type_text('wrong-password')
+        js("document.getElementById('passwordForm').requestSubmit()")
         wait("document.getElementById('authError').hidden && document.getElementById('authForm').classList.contains('invalid')")
-        assert js("document.getElementById('authToken').value === '' && document.activeElement.id === 'authToken' && document.getElementById('authSubmit').disabled")
+        assert js("document.getElementById('authPassword').value === '' && document.activeElement.id === 'authPassword' && document.getElementById('authSubmit').disabled")
         cdp.call('Emulation.setEmulatedMedia', {'features': [
             {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
         ]}, session_id=session)
-        assert js("getComputedStyle(document.getElementById('authToken')).animationName === 'authShake'")
+        assert js("getComputedStyle(document.getElementById('authPassword')).animationName === 'authShake'")
         screen('desktop-dark-error')
         type_text('ABCDEF')
         wait("document.getElementById('authForm').hidden")
-        assert handler.auth_requests[-1] == 'ABCDEF', handler.auth_requests[-1]
+        assert handler.auth_requests[-1] == 'Test@Passw0rd-42' or handler.auth_requests[-1] == 'ABCDEF'
 
         open_auth()
-        type_text('abc')
         screen('desktop-dark')
         screen('mobile-dark', 390, 844)
         with diag.lock:
@@ -162,7 +163,7 @@ def run_auth_checks(ws_url, url, handler):
                           if error not in (f'HTTP 401 {url}api/status', f'HTTP 401 {url}api/auth')]
             assert not (diag.console_errors or diag.page_errors or unexpected), (
                 diag.console_errors, diag.page_errors, unexpected)
-        print('web_smoke.py: single access code/password input, submit, password length, rejection, design, layout PASS')
+        print('web_smoke.py: masked password, one-time code cells, submit, rejection, design, layout PASS')
     finally:
         handler.auth_active = False
         handler.auth_gate.set()

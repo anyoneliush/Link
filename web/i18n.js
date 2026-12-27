@@ -1,4 +1,4 @@
-export const I18N_VERSION = 'a61c48f-auth-1';
+export const I18N_VERSION = '2d399fb-web-auth2';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -41,10 +41,12 @@ const EN_DICT = {
   "keys.hide": "Hide keyboard",
   "conn.connecting": "Connecting to your desktop…",
   "conn.connectingTo": "Connecting to {name}…",
-  "conn.authPrompt": "Enter access code or password to connect",
-  "conn.authPlaceholder": "Access code or password",
+  "conn.authPrompt": "Enter password or one-time code to connect",
+  "conn.authPlaceholder": "Password or one-time code"
+  "conn.passwordPlaceholder": "Password"
+  "conn.orUseToken": "or use a one-time code",
   "conn.connect": "Connect",
-  "conn.badToken": "Incorrect access code or password.",
+  "conn.badToken": "Incorrect password or one-time code.",
   "conn.switchDirection": "Disconnect and switch",
   "conn.cancel": "Cancel",
   "conn.reconnect": "Reconnect",
@@ -61,6 +63,8 @@ const EN_DICT = {
   "conn.displayGone": "This display is no longer connected.",
   "conn.needScreenPerm": "Enable Screen Recording on the host to view its desktop.",
   "conn.noDisplay": "No display connected on this device.",
+  "conn.desktopUnavailable": "Sign in to your Linux desktop to start streaming.",
+  "conn.desktopRoot": "Sign in to your Linux desktop and run TailRemote as your regular user instead of root.",
   "conn.activeOtherTab": "This display is active in another tab.",
   "conn.noWebRTC": "This browser cannot show the remote desktop. Try another browser.",
   "conn.directionSwitched": "Control switched to the other desktop.",
@@ -114,7 +118,6 @@ const EN_DICT = {
   "panel.sendCad": "Send Ctrl+Alt+Del",
   "sas.requiresUnlock": "Enable Remote Unlock in the Windows Link app to send Ctrl+Alt+Del.",
   "panel.advanced": "Advanced & diagnostics",
-  "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Swap Ctrl / Cmd",
   "time.justNow": "just now",
   "time.minAgo": "{n}m ago",

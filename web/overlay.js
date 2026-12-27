@@ -199,6 +199,7 @@ export function initOverlay({
   let updatePollGeneration = 0;
   let hudTimer;
   let hudPrev = null;
+  let hudGeneration = 0;
   const statsListeners = new Set();
   let latestStats = null;
   const weakNet = createWeakNetworkDetector();
@@ -344,18 +345,22 @@ export function initOverlay({
     weakNetSession = getCurrent() || null;
   };
 
+  const resetHud = () => {
+    ++hudGeneration;
+    hudPrev = null;
+    const current = getCurrent();
+    if (current) current.hdr = false;
+    $('statsHudText').textContent = t('hud.connecting');
+    $('statsHudDot').className = 'hudDot';
+  };
+
   const refreshHud = () => {
     clearInterval(hudTimer);
-    hudPrev = null;
-    const hud = $('statsHud');
-    const showHud = Boolean(getPrefs()?.hud);
-    hud.hidden = !showHud;
-    if (showHud) {
-      $('statsHudText').textContent = t('hud.connecting');
-      $('statsHudDot').className = 'hudDot';
-    }
+    resetHud();
+    $('statsHud').hidden = !getPrefs()?.hud;
     const sampleHud = async () => {
       if (document.visibilityState !== 'visible') return;
+      const generation = hudGeneration;
       const curSession = getCurrent();
       if (!curSession) {
         latestStats = null;
@@ -390,7 +395,7 @@ export function initOverlay({
       }
       try {
         const report = await curSession.pc.getStats();
-        if (curSession !== getCurrent()) return;
+        if (generation !== hudGeneration || curSession !== getCurrent()) return;
         latestStats = { session: curSession, report, at: performance.now() };
         recordRtcStats?.(report, curSession.pc);
         notifyStats(curSession, report, null);
@@ -453,7 +458,7 @@ export function initOverlay({
         }
         if (!getPrefs()?.hud) return;
         const parts = [
-          codec?.mimeType ? codec.mimeType.split('/')[1]?.toUpperCase() : null,
+          /^(H\.?265|HEVC)$/.test(name) ? (curSession.hdr ? 'H.265 HDR' : 'H.265') : name,
           fps !== null ? fps + ' fps' : null,
           rtt !== null ? rtt + ' ms' : null,
           mbps !== null ? mbps.toFixed(1) + ' Mbps' : null,
@@ -661,6 +666,7 @@ export function initOverlay({
     clearCompletedUpdateVersion,
     receiveHostUpdate,
     refreshHud,
+    resetHud,
     resetWeakNetworkDetector,
     showConnection,
     clearSlowConnect,

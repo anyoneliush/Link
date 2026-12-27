@@ -65,6 +65,7 @@ extension HostController {
             "displayError": displayError as Any,
             "screenRecording": system.screenRecording,
             "accessibility": AXIsProcessTrusted(),
+            "stylus": true,
             "launchAtLogin": system.launchAtLogin,
             "connections": media.sessionCount, "sessions": sessions,
             "displays": displays.list(),
@@ -88,7 +89,7 @@ extension HostController {
     }
 
     @inline(never)
-    func parseDirectPost(_ req: HostRequest) throws -> (enabled: Bool?, port: UInt16?, rotateToken: Bool) {
+    func parseDirectPost(_ req: HostRequest) throws -> (enabled: Bool?, port: UInt16?, rotateToken: Bool, password: String?, disabledInterfaces: [String]?) {
         guard req.local else { throw PlatformError("Local access required.", status: 403) }
         let body = try JSONObject.decode(req.body)
         let enabled = try JSONObject.optBool(body, "enabled")
@@ -100,7 +101,9 @@ extension HostController {
             }
             portValue = UInt16(p)
         }
-        return (enabled, portValue, rotateToken)
+        let password = try JSONObject.optString(body, "password")
+        let disabledInterfaces = body["disabledInterfaces"] as? [String]
+        return (enabled, portValue, rotateToken, password, disabledInterfaces)
     }
 
     private struct ParsedOffer {

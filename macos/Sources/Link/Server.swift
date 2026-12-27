@@ -86,8 +86,8 @@ actor HostHTTPServer {
     typealias DownloadLookup = @Sendable (String) async -> (url: URL, name: String)?
     private let listener: TailHTTPServer
     private let pacer: HTTPTransferPacer
-    private var directListener: TailHTTPServer?
-    private var directTask: Task<Void, Never>?
+    private var directListeners: [String: TailHTTPServer] = [:]
+    private var directTasks: [String: Task<Void, Never>] = [:]
     private let directAdvertiser = DirectNetworkAdvertiser()
     var directConfig = DirectNetworkConfig()
     private var directBoundPort: UInt16 = 0
@@ -177,7 +177,10 @@ actor HostHTTPServer {
     }
 
     private func syncAdvertiser() {
-        directAdvertiser.sync(directPort: directConfig.enabled ? directBoundPort : nil)
+        directAdvertiser.sync(
+            directPort: directConfig.enabled ? directBoundPort : nil,
+            disabledInterfaces: directConfig.disabledInterfaces
+        )
     }
     func waitUntilListening() async throws { try await listener.waitUntilListening() }
 
@@ -224,7 +227,7 @@ actor HostHTTPServer {
     func configureDirect(_ config: DirectNetworkConfig) async throws {
         directGeneration &+= 1
         let gen = directGeneration
-        let shouldRevoke = !config.enabled || config.token != directConfig.token
+        let shouldRevoke = !config.enabled || config.token != directConfig.token || config.password != directConfig.password
 
         if !config.enabled {
             directConfig = config
@@ -237,82 +240,112 @@ actor HostHTTPServer {
             return
         }
 
-        let listenerAlive: Bool
-        if let directListener {
-            listenerAlive = await directListener.listeningPort != nil
-        } else {
-            listenerAlive = false
+        var existingAlive = !directListeners.isEmpty
+        var deadAddresses: [String] = []
+        for (address, server) in directListeners {
+            if await server.listeningPort == nil {
+                existingAlive = false
+                deadAddresses.append(address)
+            }
         }
         guard gen == directGeneration else { return }
 
-        let needsRestart = !listenerAlive || directConfig.port != config.port
-        guard needsRestart else {
+        let enabled = DirectNetwork.listeningInterfaces(for: config)
+        var listenerAddresses = Set(enabled.map(\.address))
+        listenerAddresses.insert("127.0.0.1")
+        let needsRestart = !existingAlive || directConfig.port != config.port || Set(directListeners.keys) != listenerAddresses
+        if !needsRestart {
             directConfig = config
             if shouldRevoke {
                 directSessions.removeAll()
                 await directApprovalBroker?.revokeAll()
             }
             clearAllAuthFailures()
-            directBoundPort = await directListener?.listeningPort ?? config.port
+            directBoundPort = config.port
             guard gen == directGeneration else { return }
             syncAdvertiser()
             return
         }
 
-        // Start the new listener before stopping the existing one.
-        let newServer = TailHTTPServer(host: "0.0.0.0", port: config.port, reuse: true, pacer: pacer)
-        let newTask = Task {
-            do { try await newServer.run { request in await self.httpResponseDirect(to: request) } }
-            catch is CancellationError { }
-            catch {
-                NSLog("Link Direct HTTP: %@", error.localizedDescription)
+        for address in deadAddresses {
+            if let server = directListeners.removeValue(forKey: address) { await server.stop() }
+            directTasks.removeValue(forKey: address)?.cancel()
+        }
+
+        var candidateServers: [String: TailHTTPServer] = [:]
+        var candidateTasks: [String: Task<Void, Never>] = [:]
+        var newlyStartedAddresses: [String] = []
+        let samePort = directConfig.port == config.port
+        if samePort {
+            for (address, server) in directListeners where listenerAddresses.contains(address) {
+                candidateServers[address] = server
+                candidateTasks[address] = directTasks[address]
             }
         }
+
         do {
-            try await newServer.waitUntilListening()
+            for address in listenerAddresses.sorted() where candidateServers[address] == nil {
+                let server = TailHTTPServer(host: address, port: config.port, reuse: true, pacer: pacer)
+                let task = Task {
+                    do { try await server.run { request in await self.httpResponseDirect(to: request) } }
+                    catch is CancellationError { }
+                    catch { NSLog("Link Direct HTTP (%@): %@", address, error.localizedDescription) }
+                }
+                do {
+                    try await server.waitUntilListening()
+                } catch {
+                    await server.stop()
+                    task.cancel()
+                    throw error
+                }
+                candidateServers[address] = server
+                candidateTasks[address] = task
+                newlyStartedAddresses.append(address)
+                guard gen == directGeneration else {
+                    for (_, started) in candidateServers { await started.stop() }
+                    for (_, task) in candidateTasks { task.cancel() }
+                    return
+                }
+            }
         } catch {
-            await newServer.stop()
-            newTask.cancel()
+            for address in newlyStartedAddresses {
+                if let server = candidateServers[address] { await server.stop() }
+                candidateTasks[address]?.cancel()
+            }
             throw error
         }
 
-        let boundPort = await newServer.listeningPort ?? config.port
-        guard gen == directGeneration else {
-            await newServer.stop()
-            newTask.cancel()
-            return
-        }
-
-        let oldServer = directListener
-        let oldTask = directTask
-        directListener = newServer
-        directTask = newTask
+        let oldServers = directListeners
+        let oldTasks = directTasks
+        directListeners = candidateServers
+        directTasks = candidateTasks
         directConfig = config
         if shouldRevoke {
             directSessions.removeAll()
             await directApprovalBroker?.revokeAll()
         }
-        directBoundPort = boundPort
+        directBoundPort = config.port
         clearAllAuthFailures()
         syncAdvertiser()
 
-        if let oldServer {
-            await oldServer.stop()
+        for (address, server) in oldServers where candidateServers[address] !== server {
+            await server.stop()
+            oldTasks[address]?.cancel()
         }
-        oldTask?.cancel()
+        if !samePort {
+            for task in oldTasks.values { task.cancel() }
+        }
     }
 
     private func stopDirect() async {
         directBoundPort = 0
         syncAdvertiser()
-        let server = directListener
-        let task = directTask
-        directListener = nil
-        directTask = nil
-        if let server {
-            await server.stop()
-        }
-        task?.cancel()
+        let servers = directListeners
+        let tasks = directTasks
+        directListeners = [:]
+        directTasks = [:]
+        for server in servers.values { await server.stop() }
+        for task in tasks.values { task.cancel() }
     }
 
     // MARK: - Loopback API Handler

@@ -149,11 +149,24 @@
           </div>
           <div id="connectionTitle" data-i18n="conn.connecting">Connecting to your desktop…</div>
           <div id="connectionSub" class="connectionSub" hidden></div>
-          <form id="authForm" class="authForm" hidden>
-            <input id="authToken" class="authInput" type="text" data-i18n-placeholder="conn.authPlaceholder" data-i18n-aria="conn.authPlaceholder" aria-label="Access code or password" aria-describedby="connectionTitle authError" placeholder="Access code or password" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="current-password" inputmode="text" required />
-            <button id="authSubmit" type="submit" data-i18n="conn.connect">Connect</button>
+          <div id="authForm" class="authForm" hidden>
+            <form id="passwordForm" class="authPasswordForm">
+              <input id="authPassword" class="authInput" type="password" data-i18n-placeholder="conn.passwordPlaceholder" data-i18n-aria="conn.passwordPlaceholder" aria-label="Password" aria-describedby="connectionTitle authError" placeholder="Password" autocomplete="current-password" required />
+              <button id="authSubmit" type="submit" data-i18n="conn.connect">Connect</button>
+            </form>
+            <div class="authDivider"><span data-i18n="conn.orUseToken">or use a one-time code</span></div>
+            <form id="tokenForm" class="authTokenForm">
+              <div class="authCode" role="group" aria-labelledby="connectionTitle">
+                <input id="authToken" type="text" aria-label="1 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
+                <input id="authDigit2" type="text" aria-label="2 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
+                <input id="authDigit3" type="text" aria-label="3 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
+                <input id="authDigit4" type="text" aria-label="4 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
+                <input id="authDigit5" type="text" aria-label="5 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
+                <input id="authDigit6" type="text" aria-label="6 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
+              </div>
+            </form>
             <p id="authError" class="authError" role="alert" hidden></p>
-          </form>
+          </div>
           <form id="unlockForm" class="authForm" hidden>
             <input id="unlockInput" type="password" data-i18n-placeholder="unlock.password" data-i18n-aria="unlock.password" placeholder="Password" aria-label="Password" aria-describedby="unlockError" autocomplete="current-password" required />
             <button id="unlockSubmit" type="submit" data-i18n="unlock.submit">Unlock</button>

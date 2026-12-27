@@ -3,6 +3,7 @@ import IOKit
 
 @MainActor
 final class HostController {
+    static var localDeviceID: String? { SettingsStore.localDeviceID }
     static let localDeviceType: String = {
         let battery = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         if battery != IO_OBJECT_NULL {
@@ -84,7 +85,13 @@ final class HostController {
     }
 
     @inline(never)
-    private func buildNextDirectConfig(enabled: Bool?, port: UInt16?, rotateToken: Bool) throws -> DirectNetworkConfig {
+    private func buildNextDirectConfig(
+        enabled: Bool?,
+        port: UInt16?,
+        rotateToken: Bool,
+        password: String?,
+        disabledInterfaces: [String]?
+    ) throws -> DirectNetworkConfig {
         var next = directConfig
         if let enabled { next.enabled = enabled }
         if let port {
@@ -92,6 +99,17 @@ final class HostController {
                 throw PlatformError("Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", status: 400)
             }
             next.port = port
+        }
+        if let password { next.password = password }
+        if let disabledInterfaces {
+            next.disabledInterfaces = Array(Set(disabledInterfaces.filter { !$0.isEmpty })).sorted()
+            if next.enabled {
+                let all = DirectNetwork.interfaces()
+                let listening = all.filter { !next.disabledInterfaces.contains($0.name) }
+                if !all.isEmpty && listening.isEmpty {
+                    throw PlatformError("Select at least one network interface for Direct Network.", status: 400)
+                }
+            }
         }
         if rotateToken || (next.enabled && next.token.isEmpty) {
             next.token = DirectNetworkConfig.generateToken()
@@ -103,6 +121,8 @@ final class HostController {
         enabled: Bool? = nil,
         port: UInt16? = nil,
         rotateToken: Bool = false,
+        password: String? = nil,
+        disabledInterfaces: [String]? = nil,
         completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
     ) {
         if directUpdating {
@@ -111,12 +131,12 @@ final class HostController {
                     completion(.failure(PlatformError("Host unavailable.", status: 500)))
                     return
                 }
-                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, completion: completion)
+                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, password: password, disabledInterfaces: disabledInterfaces, completion: completion)
             }
             return
         }
         directUpdating = true
-        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, completion: completion)
+        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, password: password, disabledInterfaces: disabledInterfaces, completion: completion)
     }
 
     private func finishDirectUpdate() {
@@ -143,11 +163,13 @@ final class HostController {
         enabled: Bool?,
         port: UInt16?,
         rotateToken: Bool,
+        password: String?,
+        disabledInterfaces: [String]?,
         completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
     ) {
         let next: DirectNetworkConfig
         do {
-            next = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken)
+            next = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken, password: password, disabledInterfaces: disabledInterfaces)
         } catch {
             directError = error.localizedDescription
             finishDirectUpdate()
@@ -167,7 +189,7 @@ final class HostController {
             }
             do {
                 try SettingsStore.saveDirectNetwork(next)
-                if !next.enabled || next.token != self.directConfig.token {
+                if !next.enabled || next.token != self.directConfig.token || next.password != self.directConfig.password {
                     self.media.endDirectViewers()
                 }
                 self.directListening = next.enabled
@@ -197,7 +219,7 @@ final class HostController {
     }
 
     func directStatusPayload(includeToken: Bool) -> [String: Any] {
-        let ifaces = DirectNetwork.interfaces()
+        let ifaces = DirectNetwork.listeningInterfaces(for: directConfig)
         let addresses = ifaces.map { iface -> [String: Any] in
             var row: [String: Any] = [
                 "interface": iface.name,
@@ -254,7 +276,13 @@ final class HostController {
             case ("POST", "/api/direct"):
                 let parsed = try parseDirectPost(req)
                 _ = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<DirectNetworkConfig, Error>) in
-                    updateDirect(enabled: parsed.enabled, port: parsed.port, rotateToken: parsed.rotateToken) { cont.resume(with: $0) }
+                    updateDirect(
+                        enabled: parsed.enabled,
+                        port: parsed.port,
+                        rotateToken: parsed.rotateToken,
+                        password: parsed.password,
+                        disabledInterfaces: parsed.disabledInterfaces
+                    ) { cont.resume(with: $0) }
                 }
                 response = directStatusPayload(includeToken: true)
             case ("POST", "/api/offer"):

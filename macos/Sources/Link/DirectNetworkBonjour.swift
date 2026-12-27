@@ -41,24 +41,22 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
     ) -> [String: Data] {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayName = trimmedName.isEmpty ? "Mac" : trimmedName
-        if let url {
-            let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmedURL.isEmpty {
-                return [
-                    "name": Data(displayName.utf8),
-                    "os": Data("macOS".utf8),
-                    "url": Data(trimmedURL.utf8),
-                ]
-            }
-        }
+        let trimmedURL = url?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmedHost = host?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmedScheme = scheme.trimmingCharacters(in: .whitespacesAndNewlines)
+
         var txt: [String: Data] = [
             "name": Data(displayName.utf8),
             "os": Data("macOS".utf8),
-            "port": Data(String(port).utf8),
-            "scheme": Data(scheme.utf8),
         ]
-        if let host {
-            let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedURL.isEmpty {
+            txt["url"] = Data(trimmedURL.utf8)
+        }
+        let includeDirect = trimmedURL.isEmpty || (!trimmedHost.isEmpty && !trimmedScheme.isEmpty)
+        if includeDirect {
+            let resolvedScheme = trimmedScheme.isEmpty ? "http" : trimmedScheme
+            txt["port"] = Data(String(port).utf8)
+            txt["scheme"] = Data(resolvedScheme.utf8)
             if !trimmedHost.isEmpty {
                 txt["host"] = Data(trimmedHost.utf8)
             }
@@ -84,11 +82,17 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         return txt
     }
 
-    func sync(directPort: UInt16?) {
+    func sync(directPort: UInt16?, disabledInterfaces: [String] = []) {
         if let directPort, directPort > 0 {
             let wakeInterface = WakeOnLAN.activeLANInterfaces().first
-            let addresses = DirectNetwork.interfaces().map(\.address)
+            let enabled = DirectNetwork.interfaces().filter { !disabledInterfaces.contains($0.name) }
+            guard !enabled.isEmpty else {
+                stop()
+                return
+            }
+            let addresses = enabled.map(\.address)
             start(
+                host: enabled.first?.address,
                 port: directPort,
                 mac: wakeInterface?.mac,
                 broadcast: wakeInterface?.broadcast,

@@ -176,13 +176,19 @@ final class HubViewController: NSViewController {
 
     private func bindCallbacks() {
         directCard.onToggleEnabled = { [weak self] in self?.model.setDirectEnabled($0) }
-        directCard.onSelectAddress = { [weak self] in self?.model.selectedDirectAddress = $0 }
+        directCard.onToggleInterface = { [weak self] name, enabled in
+            self?.model.setDirectInterface(name, enabled: enabled)
+        }
         directCard.onCopyLink = { [weak self] in self?.model.copyDirectURL() }
         directCard.onRotateToken = { [weak self] in self?.model.rotateDirectToken() }
         directCard.onCopyErrorForAI = { [weak self] in self?.model.copyTroubleshootingForAI() }
         directCard.onSetPort = { [weak self] port, done in
             guard let self else { done(nil); return }
             self.model.setDirectPort(port, completion: done)
+        }
+        directCard.onSetPassword = { [weak self] password, done in
+            guard let self else { done(nil); return }
+            self.model.setDirectPassword(password, completion: done)
         }
 
         model.onChange = { [weak self] state in self?.render(state) }

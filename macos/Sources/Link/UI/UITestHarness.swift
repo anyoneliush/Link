@@ -142,6 +142,7 @@ enum UITestHarness {
             model.directEnabled = true
             model.directToken = "0123456789abcdef0123456789abcdef"
             model.directInterfaces = ifaces
+            model.directAllInterfaces = ifaces
             model.selectedDirectAddress = ifaces[0].address
         }
         win.layoutIfNeeded()
@@ -351,6 +352,7 @@ enum UITestHarness {
                     model.directEnabled = on
                     model.directToken = on ? "fedcba9876543210fedcba9876543210" : ""
                     model.directInterfaces = noIf ? [] : ifaces
+                    model.directAllInterfaces = noIf ? [] : ifaces
                     model.directError = hasErr ? "Port in use" : nil
                 }
             case 5:

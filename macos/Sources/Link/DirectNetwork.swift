@@ -18,18 +18,21 @@ struct DirectNetworkConfig: Equatable, Sendable {
     var port: UInt16 = defaultPort
     var token: String = ""
     var password: String = ""
+    var disabledInterfaces: [String] = []
 
     var dictionary: [String: Any] {
         var value: [String: Any] = ["enabled": enabled, "port": Int(port), "token": token]
         if !password.isEmpty { value["password"] = password }
+        if !disabledInterfaces.isEmpty { value["disabledInterfaces"] = Array(Set(disabledInterfaces)).sorted() }
         return value
     }
 
-    init(enabled: Bool = false, port: UInt16 = defaultPort, token: String = "", password: String = "") {
+    init(enabled: Bool = false, port: UInt16 = defaultPort, token: String = "", password: String = "", disabledInterfaces: [String] = []) {
         self.enabled = enabled
         self.port = port
         self.token = token
         self.password = password
+        self.disabledInterfaces = disabledInterfaces
     }
 
     init?(dictionary dict: [String: Any]) {
@@ -40,6 +43,7 @@ struct DirectNetworkConfig: Equatable, Sendable {
         self.port = UInt16(port)
         self.token = token
         self.password = (dict["password"] as? String) ?? ""
+        self.disabledInterfaces = (dict["disabledInterfaces"] as? [String]) ?? []
     }
 
     private static let crockfordAlphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ".utf8)
@@ -109,6 +113,11 @@ struct DirectNetworkInterface: Equatable, Sendable {
 enum DirectNetwork {
     static func interfaces() -> [DirectNetworkInterface] {
         enumerateInterfaces(collectLinkLocal: false).active
+    }
+
+    static func listeningInterfaces(for config: DirectNetworkConfig) -> [DirectNetworkInterface] {
+        let disabled = Set(config.disabledInterfaces)
+        return interfaces().filter { !disabled.contains($0.name) }
     }
 
     struct InterfaceSubnet: Equatable, Sendable {
@@ -250,7 +259,7 @@ enum DirectNetwork {
 
             let name = String(cString: current.pointee.ifa_name)
             let kind = classify(ip: ip, interfaceName: name)
-            let item = DirectNetworkInterface(name: name, address: ip, label: "\(kind) · \(ip)")
+            let item = DirectNetworkInterface(name: name, address: ip, label: "\(kind) · \(name) · \(ip)")
             if isLinkLocal {
                 linkLocalResults.append(item)
             } else {
@@ -312,20 +321,23 @@ enum DirectNetwork {
         return authority
     }
 
-    private static func classify(ip: String, interfaceName: String) -> String {
+    static func classify(ip: String, interfaceName: String) -> String {
+        let name = interfaceName.lowercased()
+        if name.hasPrefix("utun") || name.hasPrefix("feth") || name.hasPrefix("wg")
+            || name.hasPrefix("zt") || name.hasPrefix("tun") || name.hasPrefix("tap")
+            || name.hasPrefix("ppp") || name.hasPrefix("ipsec") {
+            return "TUN"
+        }
         let parts = ip.split(separator: ".").compactMap { Int($0) }
         if parts.count == 4 {
             if parts[0] == 100 && (64...127).contains(parts[1]) {
-                return "VPN"
-            }
-            if interfaceName.hasPrefix("utun") || interfaceName.hasPrefix("wg") || interfaceName.hasPrefix("zt") {
-                return "VPN"
+                return "TUN"
             }
             if parts[0] == 192 && parts[1] == 168 {
                 return "LAN"
             }
             if parts[0] == 10 || (parts[0] == 172 && (16...31).contains(parts[1])) {
-                return interfaceName.hasPrefix("en") ? "LAN" : "Private"
+                return interfaceName.hasPrefix("en") ? "LAN" : "TUN"
             }
         }
         return interfaceName
@@ -334,9 +346,8 @@ enum DirectNetwork {
     private static func sortRank(_ item: DirectNetworkInterface) -> Int {
         if item.label.hasPrefix("LAN") && item.name.hasPrefix("en") { return 0 }
         if item.label.hasPrefix("LAN") { return 1 }
-        if item.label.hasPrefix("VPN") { return 2 }
-        if item.label.hasPrefix("Private") { return 3 }
-        return 4
+        if item.label.hasPrefix("TUN") { return 2 }
+        return 3
     }
 }
 
@@ -466,8 +477,70 @@ enum ClientIdentity {
     }
 }
 
+@_silgen_name("flock")
+private func posixFlock(_ fd: Int32, _ op: Int32) -> Int32
+
+private func acquirePrivateFileLock(for url: URL, createDir: Bool) throws -> Int32 {
+    let dir = url.deletingLastPathComponent()
+    if createDir {
+        try FileManager.default.createDirectory(
+            at: dir,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+    }
+    let uid = geteuid()
+    var dst = stat()
+    guard Darwin.lstat(dir.path, &dst) == 0,
+          (dst.st_mode & S_IFMT) == S_IFDIR else {
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR))
+    }
+    if dst.st_uid == uid {
+        if createDir,
+           dir.standardizedFileURL != FileManager.default.temporaryDirectory.standardizedFileURL,
+           (dst.st_mode & 0o777) != 0o700 {
+            guard Darwin.chmod(dir.path, 0o700) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+        }
+    } else if !(dst.st_uid == 0 && (dst.st_mode & S_ISVTX) != 0) {
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+    }
+
+    let lockPath = url.path + ".lock"
+    let fd = Darwin.open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard fd >= 0 else {
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+    }
+    var lst = stat()
+    guard Darwin.fstat(fd, &lst) == 0,
+          (lst.st_mode & S_IFMT) == S_IFREG,
+          lst.st_uid == uid else {
+        _ = Darwin.close(fd)
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+    }
+    _ = Darwin.fchmod(fd, 0o600)
+    while posixFlock(fd, LOCK_EX) != 0 {
+        if errno == EINTR { continue }
+        let err = errno
+        _ = Darwin.close(fd)
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(err))
+    }
+    return fd
+}
+
+private func releasePrivateFileLock(_ fd: Int32) {
+    _ = posixFlock(fd, LOCK_UN)
+    _ = Darwin.close(fd)
+}
+
 enum SettingsStore {
     private static let lock = NSLock()
+    private static var cachedDeviceIDs: [String: String] = [:]
+
+    static var localDeviceID: String? {
+        loadOrCreateDeviceID()
+    }
 
     static var defaultURL: URL {
         if let override = ProcessInfo.processInfo.environment["TAILREMOTE_SETTINGS_PATH"], !override.isEmpty {
@@ -475,6 +548,58 @@ enum SettingsStore {
         }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return support.appending(path: "Link/settings.json")
+    }
+
+    static func isValidDeviceID(_ raw: String?) -> Bool {
+        guard let raw else { return false }
+        let bytes = Array(raw.utf8)
+        guard bytes.count >= 16 && bytes.count < 64 else { return false }
+        for b in bytes {
+            let ok = (b >= 0x30 && b <= 0x39)
+                || (b >= 0x41 && b <= 0x5A)
+                || (b >= 0x61 && b <= 0x7A)
+                || b == 0x2D
+            if !ok { return false }
+        }
+        return true
+    }
+
+    static func loadOrCreateDeviceID(from url: URL = defaultURL) -> String? {
+        let cacheKey = url.standardizedFileURL.path
+        lock.lock()
+        if let cached = cachedDeviceIDs[cacheKey], Darwin.access(cacheKey, F_OK) == 0 {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        if let existing = readDictionary(from: url)["deviceId"] as? String,
+           isValidDeviceID(existing) {
+            lock.lock()
+            cachedDeviceIDs[cacheKey] = existing
+            lock.unlock()
+            return existing
+        }
+
+        let created = UUID().uuidString.lowercased()
+        var resolved: String?
+        do {
+            try update(at: url) { root in
+                if let existing = root["deviceId"] as? String, isValidDeviceID(existing) {
+                    resolved = existing
+                } else {
+                    root["deviceId"] = created
+                    resolved = created
+                }
+            }
+        } catch {
+            return nil
+        }
+        guard let finalID = resolved, isValidDeviceID(finalID) else { return nil }
+        lock.lock()
+        cachedDeviceIDs[cacheKey] = finalID
+        lock.unlock()
+        return finalID
     }
 
     static func loadDirectNetwork(from url: URL = defaultURL) -> DirectNetworkConfig {
@@ -489,7 +614,8 @@ enum SettingsStore {
                     ?? DirectNetworkConfig.defaultPort
                 let token = (sub["token"] as? String) ?? ""
                 let password = (sub["password"] as? String) ?? ""
-                return DirectNetworkConfig(enabled: enabled, port: port, token: token, password: password)
+                let disabledInterfaces = (sub["disabledInterfaces"] as? [String]) ?? []
+                return DirectNetworkConfig(enabled: enabled, port: port, token: token, password: password, disabledInterfaces: disabledInterfaces)
             }
         }
         return DirectNetworkConfig(enabled: true)
@@ -533,6 +659,8 @@ enum SettingsStore {
     static func update(at url: URL = defaultURL, _ mutate: (inout [String: Any]) -> Void) throws {
         lock.lock()
         defer { lock.unlock() }
+        let lockFD = try acquirePrivateFileLock(for: url, createDir: true)
+        defer { releasePrivateFileLock(lockFD) }
         var root = readDictionaryUnlocked(from: url)
         mutate(&root)
         try writeDictionaryUnlocked(root, to: url)
@@ -547,6 +675,8 @@ enum SettingsStore {
     static func writeDictionary(_ dict: [String: Any], to url: URL = defaultURL) throws {
         lock.lock()
         defer { lock.unlock() }
+        let lockFD = try acquirePrivateFileLock(for: url, createDir: true)
+        defer { releasePrivateFileLock(lockFD) }
         try writeDictionaryUnlocked(dict, to: url)
     }
 
@@ -593,9 +723,6 @@ enum SettingsStore {
     }
 }
 
-@_silgen_name("flock")
-private func posixFlock(_ fd: Int32, _ op: Int32) -> Int32
-
 enum LocalKeyStore {
     static let headerName = "X-Link-Local"
     static let keyByteCount = 32
@@ -633,57 +760,11 @@ enum LocalKeyStore {
     }
 
     private static func acquireLock(for url: URL, createDir: Bool) throws -> Int32 {
-        let dir = url.deletingLastPathComponent()
-        if createDir {
-            try FileManager.default.createDirectory(
-                at: dir,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700]
-            )
-        }
-        let uid = geteuid()
-        var dst = stat()
-        guard Darwin.lstat(dir.path, &dst) == 0,
-              (dst.st_mode & S_IFMT) == S_IFDIR else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR))
-        }
-        if dst.st_uid == uid {
-            if createDir,
-               dir.standardizedFileURL != FileManager.default.temporaryDirectory.standardizedFileURL,
-               (dst.st_mode & 0o777) != 0o700 {
-                guard Darwin.chmod(dir.path, 0o700) == 0 else {
-                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-                }
-            }
-        } else if !(dst.st_uid == 0 && (dst.st_mode & S_ISVTX) != 0) {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
-        }
-
-        let lockPath = url.path + ".lock"
-        let fd = Darwin.open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        var lst = stat()
-        guard Darwin.fstat(fd, &lst) == 0,
-              (lst.st_mode & S_IFMT) == S_IFREG,
-              lst.st_uid == uid else {
-            _ = Darwin.close(fd)
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
-        }
-        _ = Darwin.fchmod(fd, 0o600)
-        while posixFlock(fd, LOCK_EX) != 0 {
-            if errno == EINTR { continue }
-            let err = errno
-            _ = Darwin.close(fd)
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(err))
-        }
-        return fd
+        try acquirePrivateFileLock(for: url, createDir: createDir)
     }
 
     private static func releaseLock(_ fd: Int32) {
-        _ = posixFlock(fd, LOCK_UN)
-        _ = Darwin.close(fd)
+        releasePrivateFileLock(fd)
     }
 
     static func write(_ key: String, to url: URL = defaultURL) throws {

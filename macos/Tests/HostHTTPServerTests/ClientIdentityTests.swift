@@ -73,4 +73,31 @@ final class ClientIdentityTests: XCTestCase {
         XCTAssertTrue(zeroTier.contains("10.10.10.8"))
         XCTAssertFalse(zeroTier.contains("10.0.0.8"))
     }
+
+    func testInterfaceKindsUseTUNForOverlayAndVirtualTunnels() {
+        XCTAssertEqual(DirectNetwork.classify(ip: "10.0.0.7", interfaceName: "utun0"), "TUN")
+        XCTAssertEqual(DirectNetwork.classify(ip: "10.10.10.7", interfaceName: "feth3432"), "TUN")
+        XCTAssertEqual(DirectNetwork.classify(ip: "100.80.1.2", interfaceName: "en0"), "TUN")
+        XCTAssertEqual(DirectNetwork.classify(ip: "192.168.1.20", interfaceName: "en0"), "LAN")
+        XCTAssertEqual(DirectNetwork.classify(ip: "10.1.0.2", interfaceName: "en2"), "LAN")
+        XCTAssertEqual(DirectNetwork.classify(ip: "169.254.1.2", interfaceName: "en4"), "en4")
+    }
+
+    func testDisabledInterfacesAndPasswordRoundTripThroughSettings() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("link-direct-config-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("settings.json")
+        let config = DirectNetworkConfig(
+            enabled: true,
+            port: 8123,
+            token: "A3K9M7",
+            password: "Test@Passw0rd-42",
+            disabledInterfaces: ["utun0", "en2"]
+        )
+        try SettingsStore.saveDirectNetwork(config, to: file)
+        let loaded = SettingsStore.loadDirectNetwork(from: file)
+        XCTAssertEqual(loaded.port, 8123)
+        XCTAssertEqual(loaded.password, "Test@Passw0rd-42")
+        XCTAssertEqual(Set(loaded.disabledInterfaces), ["utun0", "en2"])
+    }
 }

@@ -41,19 +41,16 @@ export function renderStreamPanel({
   touchViewer,
   input,
   getHost,
-  getDisplay,
   getPrefs,
   getSwapCtrlCmd,
   setSwapCtrlCmd,
   getCurrent,
   save,
-  preference,
   setDataSaver,
   refreshHud,
   subscribeRtcStats,
   getLatestRtcStats,
   closePanel,
-  showToast,
 }) {
   const prefs = getPrefs();
   const modeRow = segmentedField(
@@ -100,10 +97,6 @@ export function renderStreamPanel({
   const details = el('details');
   const summary = el('summary', t('panel.advanced'));
   details.append(summary);
-  if (getDisplay()?.hdr === true) {
-    segmentedField(details, t('panel.hdr'), [['off', t('panel.off')], ['on', t('panel.on')]],
-      prefs.hdr ? 'on' : 'off', (v) => preference('hdr', v === 'on'));
-  }
   if (canSwapCtrlCmd(getHost()?.platform, touchViewer)) {
     segmentedField(details, t('panel.swapCtrlCmd'), [['off', t('panel.off')], ['on', t('panel.on')]],
       getSwapCtrlCmd?.() ? 'on' : 'off', (v) => setSwapCtrlCmd?.(v === 'on'));

@@ -99,13 +99,20 @@ extension AppLanguage {
     ai.copy
     ai.copied
     devices.wake
-    devices.wakeSentVia
+    devices.waking
     devices.wakeNoRelay
     devices.wakeFailed
     time.justNow
     time.minAgo
     time.hourAgo
     time.dayAgo
+    direct.networksHelp
+    direct.passwordSet
+    direct.passwordNone
+    direct.passwordTitle
+    direct.passwordPlaceholder
+    direct.passwordHint
+    direct.passwordClear
     """
 
     private static let rawTables: [(String, String)] = [
@@ -170,13 +177,20 @@ extension AppLanguage {
         Copy for AI
         Copied · Paste to AI
         Wake
-        Wake packet sent via {host}
+        Waking up…
         No LAN relay
         Wake failed
         just now
         {n}m ago
         {n}h ago
         {n}d ago
+        Listening networks · click to enable or disable
+        Password set
+        Set password
+        Direct access password
+        New password
+        Persistent password; token and password both work
+        Clear password
         """),
         ("zh-Hans", """
         Link · 仅本地
@@ -239,13 +253,20 @@ extension AppLanguage {
         复制给 AI 排错
         已复制 · 粘贴给 AI
         唤醒
-        已通过 {host} 发送唤醒包
+        正在唤醒…
         无局域网中继
         唤醒失败
         刚刚
         {n} 分钟前
         {n} 小时前
         {n} 天前
+        监听网络 · 点击启用或停用
+        已设置密码
+        设置密码
+        直连访问密码
+        新密码
+        常驻密码；一次性 token 与密码均可使用
+        清除密码
         """),
         ("zh-Hant", """
         Link · 僅本機
@@ -308,13 +329,20 @@ extension AppLanguage {
         複製給 AI 診斷
         已複製 · 貼給 AI
         喚醒
-        已透過 {host} 傳送喚醒封包
+        正在喚醒…
         無同區網中繼
         喚醒失敗
         剛剛
         {n} 分鐘前
         {n} 小時前
         {n} 天前
+        監聽網路 · 點擊啟用或停用
+        已設定密碼
+        設定密碼
+        直連存取密碼
+        新密碼
+        常駐密碼；一次性 token 與密碼均可使用
+        清除密碼
         """),
         ("ja", """
         Link · ローカル
@@ -377,13 +405,20 @@ extension AppLanguage {
         AI 診断用にコピー
         コピー済み · AI に貼り付け
         スリープ解除
-        {host} 経由で起動パケットを送信しました
+        起動中…
         LAN 中継なし
         スリープ解除に失敗
         たった今
         {n}分前
         {n}時間前
         {n}日前
+        待受ネットワーク · クリックで有効/無効
+        パスワード設定済み
+        パスワードを設定
+        Direct アクセスパスワード
+        新しいパスワード
+        固定パスワード。ワンタイムトークンと両方利用可能
+        パスワードを消去
         """),
         ("ko", """
         Link · 로컬
@@ -446,13 +481,20 @@ extension AppLanguage {
         AI용으로 복사
         복사됨 · AI에 붙여넣기
         깨우기
-        {host} 경유로 깨우기 패킷을 보냈습니다.
+        깨우는 중…
         동일 LAN 릴레이 없음
         깨우기 실패
         방금 전
         {n}분 전
         {n}시간 전
         {n}일 전
+        수신 네트워크 · 클릭하여 활성화/비활성화
+        비밀번호 설정됨
+        비밀번호 설정
+        Direct 액세스 비밀번호
+        새 비밀번호
+        고정 비밀번호; 일회용 토큰과 비밀번호 모두 사용 가능
+        비밀번호 지우기
         """),
         ("de", """
         Link · Lokal
@@ -515,13 +557,20 @@ extension AppLanguage {
         Für KI kopieren
         Kopiert · In KI einfügen
         Aufwecken
-        Wecksignal über {host} gesendet
+        Wird aufgeweckt…
         Kein LAN-Relay
         Aufwecken fehlgeschlagen
         gerade eben
         vor {n} Min.
         vor {n} Std.
         vor {n} T.
+        Netzwerke · Klicken zum Aktivieren/Deaktivieren
+        Passwort gesetzt
+        Passwort festlegen
+        Direct-Zugriffspasswort
+        Neues Passwort
+        Dauerhaftes Passwort; Token und Passwort funktionieren
+        Passwort löschen
         """),
         ("fr", """
         Link · Local
@@ -584,13 +633,20 @@ extension AppLanguage {
         Copier pour l’IA
         Copié · Coller dans l’IA
         Réveiller
-        Signal de réveil envoyé via {host}
+        Réveil en cours…
         Aucun relais LAN
         Échec du réveil
         à l’instant
         il y a {n} min
         il y a {n} h
         il y a {n} j
+        Réseaux d’écoute · cliquez pour activer/désactiver
+        Mot de passe défini
+        Définir un mot de passe
+        Mot de passe d’accès Direct
+        Nouveau mot de passe
+        Mot de passe persistant ; jeton et mot de passe acceptés
+        Effacer le mot de passe
         """),
         ("es", """
         Link · Local
@@ -653,13 +709,20 @@ extension AppLanguage {
         Copiar para IA
         Copiado · Pegar en IA
         Despertar
-        Paquete de activación enviado vía {host}
+        Despertando…
         Sin relay LAN
         Error al despertar
         ahora mismo
         hace {n} min
         hace {n} h
         hace {n} d
+        Redes de escucha · haga clic para activar o desactivar
+        Contraseña configurada
+        Configurar contraseña
+        Contraseña de acceso Direct
+        Nueva contraseña
+        Contraseña persistente; token y contraseña funcionan
+        Borrar contraseña
         """),
         ("pt", """
         Link · Local
@@ -722,13 +785,20 @@ extension AppLanguage {
         Copiar para IA
         Copiado · Cole na IA
         Acordar
-        Pacote de ativação enviado via {host}
+        Acordando…
         Sem relay LAN
         Falha ao acordar
         agora
         há {n} min
         há {n} h
         há {n} d
+        Redes de escuta · clique para ativar ou desativar
+        Senha definida
+        Definir senha
+        Senha de acesso Direct
+        Nova senha
+        Senha persistente; token e senha funcionam
+        Limpar senha
         """),
     ]
 }

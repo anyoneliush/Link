@@ -309,16 +309,115 @@ final class PortEditorViewController: NSViewController {
     }
 }
 
+// MARK: - Password Editor Popover
+
+final class PasswordEditorViewController: NSViewController {
+    private let hasPassword: Bool
+    private let onApplyPassword: (String, @escaping @MainActor (String?) -> Void) -> Void
+    private let onDismiss: () -> Void
+
+    private let titleLabel = HubTheme.makeLabel("", size: 12.5, weight: .semibold)
+    private let passwordField = NSSecureTextField()
+    private let saveButton = ModernButton(variant: .primary, compact: true)
+    private let clearButton = ModernButton(variant: .secondary, compact: true)
+    private let hintLabel = HubTheme.makeLabel("", size: 11, color: .secondaryLabelColor, singleLine: false)
+    private var isApplying = false
+    private var applyGen: UInt64 = 0
+
+    init(
+        hasPassword: Bool,
+        onApplyPassword: @escaping (String, @escaping @MainActor (String?) -> Void) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.hasPassword = hasPassword
+        self.onApplyPassword = onApplyPassword
+        self.onDismiss = onDismiss
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required convenience init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let lang = AppLanguage.shared
+        let container = NSView()
+        titleLabel.stringValue = lang.t("direct.passwordTitle")
+
+        passwordField.translatesAutoresizingMaskIntoConstraints = false
+        passwordField.bezelStyle = .roundedBezel
+        passwordField.placeholderString = lang.t("direct.passwordPlaceholder")
+        passwordField.target = self
+        passwordField.action = #selector(submitField(_:))
+        (passwordField.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
+        passwordField.widthAnchor.constraint(equalToConstant: 220).isActive = true
+
+        hintLabel.stringValue = lang.t("direct.passwordHint")
+        hintLabel.preferredMaxLayoutWidth = 250
+        saveButton.configure(title: lang.t("direct.portApply"))
+        saveButton.onClick = { [weak self] in self?.submitDraft() }
+        clearButton.configure(title: lang.t("direct.passwordClear"))
+        clearButton.isHidden = !hasPassword
+        clearButton.onClick = { [weak self] in self?.submitDraft(forcedValue: "") }
+
+        let actions = HubTheme.makeStack([clearButton, HubTheme.makeSpacer(priority: .init(1)), saveButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let stack = HubTheme.makeStack([titleLabel, passwordField, hintLabel, actions], orientation: .vertical, alignment: .leading, spacing: 10)
+        container.addSubview(stack)
+        container.pinSize(width: 270)
+        stack.pinEdges(to: container, inset: 14)
+        self.view = container
+    }
+
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        applyGen &+= 1
+    }
+
+    @objc private func submitField(_ sender: Any?) {
+        submitDraft()
+    }
+
+    private func submitDraft(forcedValue: String? = nil) {
+        guard !isApplying else { return }
+        let rawValue = forcedValue ?? passwordField.stringValue
+        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard forcedValue != nil || !value.isEmpty else {
+            hintLabel.stringValue = AppLanguage.shared.t("direct.passwordPlaceholder")
+            hintLabel.textColor = .systemOrange
+            return
+        }
+        isApplying = true
+        saveButton.isEnabled = false
+        clearButton.isEnabled = false
+        applyGen &+= 1
+        let gen = applyGen
+        onApplyPassword(value) { [weak self] err in
+            guard let self else { return }
+            self.isApplying = false
+            self.saveButton.isEnabled = true
+            self.clearButton.isEnabled = true
+            guard self.applyGen == gen, self.isViewLoaded, self.view.window != nil else { return }
+            if let err {
+                self.hintLabel.stringValue = err
+                self.hintLabel.textColor = .systemOrange
+            } else {
+                self.hintLabel.stringValue = AppLanguage.shared.t("direct.passwordHint")
+                self.hintLabel.textColor = .secondaryLabelColor
+                self.onDismiss()
+            }
+        }
+    }
+}
+
 // MARK: - Direct Share Card
 
 @MainActor
 final class DirectShareCard: NSObject {
     let view = NSView()
     var onToggleEnabled: ((Bool) -> Void)?
-    var onSelectAddress: ((String) -> Void)?
+    var onToggleInterface: ((String, Bool) -> Void)?
     var onCopyLink: (() -> Void)?
     var onRotateToken: (() -> Void)?
     var onSetPort: ((UInt16, @escaping @MainActor (String?) -> Void) -> Void)?
+    var onSetPassword: ((String, @escaping @MainActor (String?) -> Void) -> Void)?
     var onCopyErrorForAI: (() -> Void)? {
         get { aiCopyButton.onClick }
         set { aiCopyButton.onClick = newValue }
@@ -335,6 +434,8 @@ final class DirectShareCard: NSObject {
     private let titleLabel = HubTheme.makeLabel("", size: 15, weight: .semibold)
     let portPill = HubActionControl()
     private let portLabel = HubTheme.makeLabel("", size: 11, weight: .medium, monospaced: true, color: .secondaryLabelColor)
+    private let passwordPill = HubActionControl()
+    private let passwordLabel = HubTheme.makeLabel("", size: 11, weight: .medium, color: .secondaryLabelColor)
     private let subtitleLabel = HubTheme.makeLabel("", size: 12.5, color: .secondaryLabelColor)
     private let enableSwitch = NSSwitch()
 
@@ -350,9 +451,12 @@ final class DirectShareCard: NSObject {
     private var qrBadge = QRCodeBadge()
 
     private var currentInterfaces: [DirectNetworkInterface] = []
+    private var enabledInterfaceNames: Set<String> = []
     private var selectedInterfaceAddress: String?
     private var currentPort: UInt16 = DirectNetworkConfig.defaultPort
     private var portPopover: NSPopover?
+    private var passwordPopover: NSPopover?
+    private var hasPassword = false
 
     override init() {
         super.init()
@@ -370,7 +474,18 @@ final class DirectShareCard: NSObject {
         portPill.hoverFill = (.labelColor, 0.06, 0.11)
         portPill.onClick = { [weak self] in self?.togglePortPopover() }
 
-        let titleRow = HubTheme.makeStack([titleLabel, portPill], orientation: .horizontal, alignment: .centerY, spacing: 6)
+        passwordPill.wantsLayer = true
+        passwordPill.translatesAutoresizingMaskIntoConstraints = false
+        passwordPill.isPill = true
+        passwordPill.tracksHover = true
+        passwordPill.customAccessibilityRole = .button
+        passwordPill.addSubview(passwordLabel)
+        passwordLabel.pinEdges(to: passwordPill, horizontal: 7, vertical: 2)
+        passwordPill.hoverLabel = passwordLabel
+        passwordPill.hoverFill = (.labelColor, 0.06, 0.11)
+        passwordPill.onClick = { [weak self] in self?.togglePasswordPopover() }
+
+        let titleRow = HubTheme.makeStack([titleLabel, portPill, passwordPill], orientation: .horizontal, alignment: .centerY, spacing: 6)
         subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let headerTextStack = HubTheme.makeStack([titleRow, subtitleLabel], orientation: .vertical, alignment: .leading, spacing: 2)
@@ -402,7 +517,8 @@ final class DirectShareCard: NSObject {
         interfacePicker.addSubview(pickerStack)
         pickerStack.pinEdges(to: interfacePicker, horizontal: 10, vertical: 0)
         interfacePicker.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        interfacePicker.widthAnchor.constraint(lessThanOrEqualToConstant: 230).isActive = true
+        interfacePicker.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
+        interfacePicker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         interfacePicker.onAppearance = { ctrl, dark, hovering in
             guard let layer = ctrl.layer else { return }
             if dark {
@@ -450,6 +566,10 @@ final class DirectShareCard: NSObject {
         portLabel.stringValue = ":\(state.directPort)"
         portPill.customAccessibilityLabel = "\(lang.t("direct.portTitle")) :\(state.directPort)"
         portPill.toolTip = lang.t("direct.portTooltip")
+        hasPassword = state.directPasswordSet
+        passwordLabel.stringValue = lang.t(hasPassword ? "direct.passwordSet" : "direct.passwordNone")
+        passwordPill.customAccessibilityLabel = passwordLabel.stringValue
+        passwordPill.toolTip = lang.t("direct.passwordTitle")
         iconBadge.configure(symbol: "network", tone: state.directEnabled ? .accent : .muted)
 
         if state.directError != nil {
@@ -475,8 +595,9 @@ final class DirectShareCard: NSObject {
             return
         }
 
-        currentInterfaces = state.directInterfaces
-        if state.directInterfaces.isEmpty {
+        currentInterfaces = state.directAllInterfaces
+        enabledInterfaceNames = Set(state.directInterfaces.map(\.name))
+        if currentInterfaces.isEmpty {
             noInterfaceLabel.stringValue = lang.t("direct.noInterface")
             noInterfaceLabel.isHidden = false
             interfacePicker.isHidden = true
@@ -484,12 +605,19 @@ final class DirectShareCard: NSObject {
         } else {
             noInterfaceLabel.isHidden = true
             interfacePicker.isHidden = false
-            let selected = state.directInterfaces.first(where: { $0.address == state.selectedDirectAddress })
-                ?? state.directInterfaces[0]
-            selectedInterfaceAddress = selected.address
-            interfaceLabel.stringValue = selected.label
-            interfacePicker.customAccessibilityLabel = selected.label
-            interfaceChevron.isHidden = state.directInterfaces.count <= 1
+            if let selected = state.directInterfaces.first(where: { $0.address == state.selectedDirectAddress })
+                ?? state.directInterfaces.first {
+                selectedInterfaceAddress = selected.address
+                let extra = state.directInterfaces.count - 1
+                interfaceLabel.stringValue = extra > 0 ? "\(selected.label)  ·  +\(extra)" : selected.label
+                interfacePicker.customAccessibilityLabel = selected.label
+                interfacePicker.toolTip = lang.t("direct.networksHelp")
+            } else {
+                selectedInterfaceAddress = nil
+                interfaceLabel.stringValue = lang.t("direct.noInterface")
+                interfacePicker.toolTip = lang.t("direct.networksHelp")
+            }
+            interfaceChevron.isHidden = currentInterfaces.count <= 1
         }
 
         let shareURL = state.directShareURL
@@ -509,18 +637,23 @@ final class DirectShareCard: NSObject {
         guard !currentInterfaces.isEmpty else { return }
         let menu = NSMenu()
         for iface in currentInterfaces {
-            let item = NSMenuItem(title: iface.label, action: #selector(interfaceSelected(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: iface.label, action: #selector(interfaceToggled(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = iface.address
-            item.state = (iface.address == selectedInterfaceAddress) ? .on : .off
+            item.representedObject = iface.name
+            item.state = enabledInterfaceNames.contains(iface.name) ? .on : .off
             menu.addItem(item)
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: interfacePicker.bounds.maxY + 4), in: interfacePicker)
     }
 
-    @objc private func interfaceSelected(_ sender: NSMenuItem) {
-        guard let address = sender.representedObject as? String else { return }
-        onSelectAddress?(address)
+    @objc private func interfaceToggled(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        let enabled = !enabledInterfaceNames.contains(name)
+        if !enabled && enabledInterfaceNames.count <= 1 {
+            NSSound.beep()
+            return
+        }
+        onToggleInterface?(name, enabled)
     }
 
     func togglePortPopover() {
@@ -544,5 +677,28 @@ final class DirectShareCard: NSObject {
 
     func closePortPopover() {
         portPopover?.close()
+    }
+
+    func togglePasswordPopover() {
+        if let popover = passwordPopover, popover.isShown {
+            popover.close()
+            return
+        }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = PasswordEditorViewController(
+            hasPassword: hasPassword,
+            onApplyPassword: { [weak self] password, done in
+                guard let self, let handler = self.onSetPassword else { done(nil); return }
+                handler(password, done)
+            },
+            onDismiss: { [weak popover] in popover?.close() }
+        )
+        popover.show(relativeTo: passwordPill.bounds, of: passwordPill, preferredEdge: .maxY)
+        passwordPopover = popover
+    }
+
+    func closePasswordPopover() {
+        passwordPopover?.close()
     }
 }

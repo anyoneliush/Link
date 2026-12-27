@@ -49,6 +49,8 @@ export function installPanels({
   getSelectionGeneration,
   isSelectionCurrent,
   connect,
+  hdrChanged,
+  onHdrChange,
   load,
   refreshBadges,
   refreshHud,
@@ -179,6 +181,7 @@ export function installPanels({
   document.addEventListener('pointerdown', (e) => {
     if (!panel.open) return;
     if (panel.contains(e.target) || toolbar.contains(e.target)) return;
+    if (panel.querySelector('details[open]')) return;
     closePanel();
   });
   document.addEventListener('keydown', (e) => {
@@ -340,8 +343,9 @@ export function installPanels({
         } else if (applied) {
           syncOpenDisplayPanel?.(updated);
         }
+        if (!applied) return onHdrChange();
         const connState = getCurrent()?.pc?.connectionState;
-        if (applied && (updated.reconnectRequired || !getCurrent()?.id || connState === 'failed' || connState === 'disconnected' || connState === 'closed')) return connect();
+        if (hdrChanged() || updated.reconnectRequired || !getCurrent()?.id || connState === 'failed' || connState === 'disconnected' || connState === 'closed') return connect();
       };
       if (hostData.platform === 'windows') {
         disposeModes = windowsDisplayModes(modeHost, getDisplay(), modeChanged, () => getCurrent()?.id);
@@ -410,10 +414,12 @@ export function installPanels({
     const displayChanged =
       resized ||
       (latestDisplay &&
-        (Boolean(latestDisplay.canRestore) !== Boolean(prevDisplay.canRestore) ||
+        (Boolean(latestDisplay.hdr) !== Boolean(prevDisplay.hdr) ||
+          Boolean(latestDisplay.canRestore) !== Boolean(prevDisplay.canRestore) ||
           Boolean(latestDisplay.isVirtual) !== Boolean(prevDisplay.isVirtual)));
     if (displayChanged) {
       setDisplay(latestDisplay);
+      onHdrChange();
       refreshBadges();
       if (!touchViewer && resized && getPrefs()) zoom.setViewMode(getPrefs().view);
     }
@@ -425,15 +431,6 @@ export function installPanels({
     }
   }
   $('displayButton').onclick = () => openDisplayPanel($('displayButton'));
-
-  function preference(key, value) {
-    const prefs = getPrefs();
-    if (prefs[key] === value) return;
-    prefs[key] = value;
-    save();
-    refreshBadges();
-    connect();
-  }
 
   function updateLiveStream(payload, onSuccess) {
     const session = getCurrent();
@@ -471,6 +468,7 @@ export function installPanels({
     save();
     refreshBadges();
     syncDataSaverUi?.(currentPrefs.dataSaver);
+    if (hdrChanged()) return connect();
     const nextMaxSize = resolveOfferMaxSize(touchViewer, getDisplay(), currentPrefs.dataSaver);
     updateLiveStream({
       fps: mode.fps,
@@ -493,19 +491,16 @@ export function installPanels({
       touchViewer,
       input,
       getHost,
-      getDisplay,
       getPrefs,
       getSwapCtrlCmd,
       setSwapCtrlCmd,
       getCurrent,
       save,
-      preference,
       setDataSaver,
       refreshHud,
       subscribeRtcStats,
       getLatestRtcStats,
       closePanel,
-      showToast,
     });
     syncDataSaverUi = streamPanel.syncDataSaverUi;
     disposeStream = streamPanel.dispose;
@@ -535,44 +530,90 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
   new MutationObserver(syncAuthViewport).observe(connection, {
     attributes: true, attributeFilter: ['hidden'], subtree: true,
   });
-  const authInput = $('authToken');
-  const authSubmit = $('authSubmit');
+  const passwordForm = $('passwordForm');
+  const passwordInput = $('authPassword');
+  const passwordSubmit = $('authSubmit');
+  const tokenForm = $('tokenForm');
+  const authCells = [...authForm.querySelectorAll('.authCode input')];
   let authPending = false;
+  let authComposing = false;
   const authReady = () => {
     authForm.classList.toggle('pending', authPending);
-    if (authSubmit) authSubmit.disabled = authPending || !authInput.value.trim();
+    passwordSubmit.disabled = authPending || !passwordInput.value.trim();
+    for (const cell of authCells) cell.disabled = authPending;
   };
   const editAuth = () => {
     authForm.classList.remove('invalid');
     $('authError').hidden = true;
-    authInput.removeAttribute('aria-invalid');
+    passwordInput.removeAttribute('aria-invalid');
+    for (const cell of authCells) cell.removeAttribute('aria-invalid');
     authReady();
   };
-  authInput.addEventListener('input', editAuth);
+  passwordInput.addEventListener('input', editAuth);
+  const canSubmitToken = () => !authPending && authCells.every(cell => cell.value);
+  const fillAuth = (text, index) => {
+    editAuth();
+    const raw = text.trim();
+    const code = raw.replace(/[\s-]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length >= 6) index = 0;
+    const chars = code.slice(0, 6 - index);
+    for (let i = 0; i < chars.length; i++) authCells[index + i].value = chars[i];
+    if (!chars.length) authCells[index].value = '';
+    authCells[Math.min(index + chars.length, 5)].focus();
+    authReady();
+    if (canSubmitToken()) tokenForm.requestSubmit();
+  };
+  authCells.forEach((cell, index) => {
+    cell.onfocus = () => cell.select();
+    cell.addEventListener('compositionstart', () => { authComposing = true; });
+    cell.addEventListener('compositionend', () => { authComposing = false; fillAuth(cell.value, index); });
+    cell.oninput = event => {
+      if (!authComposing && !event.isComposing) fillAuth(event.data || cell.value, index);
+    };
+    cell.onpaste = event => {
+      event.preventDefault();
+      fillAuth(event.clipboardData.getData('text'), index);
+    };
+    cell.onkeydown = event => {
+      if (authComposing || event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Backspace') {
+        event.preventDefault();
+        editAuth();
+        const target = cell.value ? index : Math.max(index - 1, 0);
+        authCells[target].value = '';
+        authCells[target].focus();
+        authReady();
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        authCells[Math.max(0, Math.min(5, index + (event.key === 'ArrowLeft' ? -1 : 1)))].focus();
+      }
+    };
+  });
   const showAuth = (invalid = false) => {
     showConnection(t('conn.authPlaceholder'));
-    authForm.reset();
+    passwordForm.reset();
+    tokenForm.reset();
     authForm.hidden = false;
     $('authError').textContent = '';
     $('authError').hidden = true;
     authForm.classList.toggle('invalid', Boolean(invalid));
-    authInput.setAttribute('aria-invalid', String(Boolean(invalid)));
+    passwordInput.setAttribute('aria-invalid', String(Boolean(invalid)));
+    for (const cell of authCells) cell.setAttribute('aria-invalid', String(Boolean(invalid)));
     authReady();
-    setTimeout(() => authInput.focus(), 0);
+    setTimeout(() => passwordInput.focus(), 0);
   };
   onLanguageChange(() => {
     if (!authForm.hidden) $('connectionTitle').textContent = t('conn.authPlaceholder');
     if (!$('unlockForm').hidden) $('connectionTitle').textContent = t('unlock.title');
   });
-  authForm.onsubmit = async (event) => {
-    event.preventDefault();
-    const credential = authInput.value.trim();
+  const submitCredential = async (credential) => {
     if (authPending || !credential) return;
     authPending = true;
     authReady();
     try {
       await api('/api/auth', 'POST', { token: credential });
-      authForm.reset();
+      passwordForm.reset();
+      tokenForm.reset();
       showConnection(t('conn.connecting'));
       await load();
     } catch {
@@ -581,6 +622,15 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
       authPending = false;
       authReady();
     }
+  };
+  passwordForm.onsubmit = event => {
+    event.preventDefault();
+    void submitCredential(passwordInput.value.trim());
+  };
+  tokenForm.onsubmit = event => {
+    event.preventDefault();
+    if (!canSubmitToken()) return;
+    void submitCredential(authCells.map(cell => cell.value).join(''));
   };
 
   const unlockForm = $('unlockForm');
