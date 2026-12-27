@@ -792,6 +792,7 @@ final class DirectShareCard: NSObject {
         leftControls.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         let bodyPair = HubTheme.makeStack([leftControls, qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
         let bodyRow = HubTheme.makeStack([bodyPair, HubTheme.makeSpacer(priority: .init(1))], orientation: .horizontal, alignment: .centerY, spacing: 0)
+        leftControls.widthAnchor.constraint(greaterThanOrEqualToConstant: 198).isActive = true
 
         expandedStack.addArrangedSubview(HubTheme.makeDivider(alpha: 0.45))
         expandedStack.addArrangedSubview(bodyRow)

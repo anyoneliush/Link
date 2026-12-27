@@ -3,7 +3,7 @@ import AppKit
 // MARK: - Appearance & Theme Helpers
 
 enum HubTheme {
-    static let windowWidth: CGFloat = 364
+    static let windowWidth: CGFloat = 372
     static let initialHeight: CGFloat = 420
     static let minHeight: CGFloat = 400
     static let maxAutoHeight: CGFloat = 620
