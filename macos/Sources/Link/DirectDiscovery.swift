@@ -10,10 +10,15 @@ struct DiscoveredLinkHost: Equatable, Sendable {
     let mac: String?
     let broadcast: String?
     let clientID: String?
+    let addressPorts: [String: Int]
 
     var host: String { hosts.first ?? "" }
     var displayURL: String {
         advertisedURL ?? "http://\(host):\(port)/"
+    }
+
+    func port(forAddress address: String) -> Int {
+        addressPorts[address] ?? port
     }
 }
 
@@ -112,6 +117,15 @@ final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDe
         guard !candidates.isEmpty, port > 0 else { removeResolving(sender); return }
         let name = (txt["name"] ?? sender.name).trimmingCharacters(in: .whitespacesAndNewlines)
         let advertised = txt["url"].flatMap { $0.isEmpty ? nil : $0 }
+        var addressPorts: [String: Int] = [:]
+        if let rawPorts = txt["ports"] {
+            for entry in rawPorts.split(separator: ",") {
+                let parts = entry.split(separator: ":", maxSplits: 1)
+                guard parts.count == 2, WakeOnLAN.parseIPv4(String(parts[0])) != nil,
+                      let value = Int(parts[1]), (1024...65535).contains(value) else { continue }
+                addressPorts[String(parts[0])] = value
+            }
+        }
         let result = DiscoveredLinkHost(
             name: name.isEmpty ? candidates[0] : name,
             hosts: candidates,
@@ -121,7 +135,8 @@ final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDe
             advertisedURL: advertised,
             mac: txt["mac"].flatMap { WakeOnLAN.normalizeMAC($0) },
             broadcast: txt["broadcast"].flatMap { WakeOnLAN.isValidBroadcastIPv4($0) ? $0 : nil },
-            clientID: ClientIdentity.normalize(txt["id"])
+            clientID: ClientIdentity.normalize(txt["id"]),
+            addressPorts: addressPorts
         )
         if !results.contains(result) { results.append(result) }
         removeResolving(sender)

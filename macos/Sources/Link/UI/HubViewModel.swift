@@ -21,6 +21,7 @@ struct HubState: Equatable {
     let directAllInterfaces: [DirectNetworkInterface]
     let directDisabledInterfaces: [String]
     let directPasswordSet: Bool
+    let directInterfacePorts: [String: UInt16]
     let selectedDirectAddress: String
     let directError: String?
     let directCopied: Bool
@@ -39,18 +40,21 @@ struct HubState: Equatable {
             ?? interfaces.first?.address
     }
 
+    private var selectedDirectInterface: DirectNetworkInterface? {
+        guard directEnabled, !directToken.isEmpty else { return nil }
+        return directInterfaces.first(where: { $0.address == selectedDirectAddress }) ?? directInterfaces.first
+    }
+
     var directShareURL: String? {
-        Self.activeDirectIP(
-            enabled: directEnabled, token: directToken,
-            interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).map { DirectNetwork.shareURL(ip: $0, port: directPort, token: directToken) }
+        selectedDirectInterface.map {
+            DirectNetwork.shareURL(ip: $0.address, port: directInterfacePorts[$0.name] ?? directPort, token: directToken)
+        }
     }
 
     var directQRURL: String? {
-        Self.activeDirectIP(
-            enabled: directEnabled, token: directToken,
-            interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).map { DirectNetwork.qrURL(ip: $0, port: directPort, token: directToken) }
+        selectedDirectInterface.map {
+            DirectNetwork.qrURL(ip: $0.address, port: directInterfacePorts[$0.name] ?? directPort, token: directToken)
+        }
     }
 }
 
@@ -124,6 +128,9 @@ final class HubViewModel {
     var directPasswordSet = false {
         didSet { if directPasswordSet != oldValue { notifyChange() } }
     }
+    var directInterfacePorts: [String: UInt16] = [:] {
+        didSet { if directInterfacePorts != oldValue { notifyChange() } }
+    }
     var selectedDirectAddress = "" {
         didSet { if selectedDirectAddress != oldValue { notifyChange() } }
     }
@@ -143,17 +150,15 @@ final class HubViewModel {
     private var aiCopyResetWork: DispatchWorkItem?
 
     var directShareURL: String? {
-        HubState.activeDirectIP(
-            enabled: directEnabled, token: directToken,
-            interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).map { DirectNetwork.shareURL(ip: $0, port: directPort, token: directToken) }
+        guard let iface = directInterfaces.first(where: { $0.address == selectedDirectAddress }) ?? directInterfaces.first,
+              directEnabled, !directToken.isEmpty else { return nil }
+        return DirectNetwork.shareURL(ip: iface.address, port: directInterfacePorts[iface.name] ?? directPort, token: directToken)
     }
 
     var directQRURL: String? {
-        HubState.activeDirectIP(
-            enabled: directEnabled, token: directToken,
-            interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).map { DirectNetwork.qrURL(ip: $0, port: directPort, token: directToken) }
+        guard let iface = directInterfaces.first(where: { $0.address == selectedDirectAddress }) ?? directInterfaces.first,
+              directEnabled, !directToken.isEmpty else { return nil }
+        return DirectNetwork.qrURL(ip: iface.address, port: directInterfacePorts[iface.name] ?? directPort, token: directToken)
     }
 
     init(
@@ -188,6 +193,7 @@ final class HubViewModel {
             directAllInterfaces: directAllInterfaces,
             directDisabledInterfaces: directDisabledInterfaces,
             directPasswordSet: directPasswordSet,
+            directInterfacePorts: directInterfacePorts,
             selectedDirectAddress: selectedDirectAddress,
             directError: directError,
             directCopied: directCopied,
@@ -249,6 +255,7 @@ final class HubViewModel {
             directDisabledInterfaces = host.directConfig.disabledInterfaces
             directInterfaces = enabled
             directPasswordSet = !host.directConfig.password.isEmpty
+            directInterfacePorts = host.directConfig.interfacePorts
             if !enabled.contains(where: { $0.address == selectedDirectAddress }) {
                 selectedDirectAddress = enabled.first?.address ?? ""
             }
@@ -314,6 +321,17 @@ final class HubViewModel {
             disabled.append(name)
         }
         host.updateDirect(disabledInterfaces: disabled) { [weak self] result in
+            if case .failure(let error) = result {
+                NSLog("Link Direct Network: %@", error.localizedDescription)
+            }
+            self?.refreshLocal()
+        }
+    }
+
+    func setDirectInterfacePort(_ name: String, port: UInt16) {
+        var ports = host.directConfig.interfacePorts
+        ports[name] = port
+        host.updateDirect(interfacePorts: ports) { [weak self] result in
             if case .failure(let error) = result {
                 NSLog("Link Direct Network: %@", error.localizedDescription)
             }

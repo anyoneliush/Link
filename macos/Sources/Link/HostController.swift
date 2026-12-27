@@ -90,7 +90,8 @@ final class HostController {
         port: UInt16?,
         rotateToken: Bool,
         password: String?,
-        disabledInterfaces: [String]?
+        disabledInterfaces: [String]?,
+        interfacePorts: [String: UInt16]?
     ) throws -> DirectNetworkConfig {
         var next = directConfig
         if let enabled { next.enabled = enabled }
@@ -99,8 +100,12 @@ final class HostController {
                 throw PlatformError("Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", status: 400)
             }
             next.port = port
+            next.interfacePorts = [:]
         }
         if let password { next.password = password }
+        if let interfacePorts {
+            next.interfacePorts = interfacePorts.filter { DirectNetworkConfig.isValidPort($0.value) }
+        }
         if let disabledInterfaces {
             next.disabledInterfaces = Array(Set(disabledInterfaces.filter { !$0.isEmpty })).sorted()
             if next.enabled {
@@ -123,6 +128,7 @@ final class HostController {
         rotateToken: Bool = false,
         password: String? = nil,
         disabledInterfaces: [String]? = nil,
+        interfacePorts: [String: UInt16]? = nil,
         completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
     ) {
         if directUpdating {
@@ -131,12 +137,12 @@ final class HostController {
                     completion(.failure(PlatformError("Host unavailable.", status: 500)))
                     return
                 }
-                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, password: password, disabledInterfaces: disabledInterfaces, completion: completion)
+                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, password: password, disabledInterfaces: disabledInterfaces, interfacePorts: interfacePorts, completion: completion)
             }
             return
         }
         directUpdating = true
-        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, password: password, disabledInterfaces: disabledInterfaces, completion: completion)
+        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, password: password, disabledInterfaces: disabledInterfaces, interfacePorts: interfacePorts, completion: completion)
     }
 
     private func finishDirectUpdate() {
@@ -165,11 +171,12 @@ final class HostController {
         rotateToken: Bool,
         password: String?,
         disabledInterfaces: [String]?,
+        interfacePorts: [String: UInt16]?,
         completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
     ) {
         let next: DirectNetworkConfig
         do {
-            next = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken, password: password, disabledInterfaces: disabledInterfaces)
+            next = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken, password: password, disabledInterfaces: disabledInterfaces, interfacePorts: interfacePorts)
         } catch {
             directError = error.localizedDescription
             finishDirectUpdate()
@@ -221,15 +228,17 @@ final class HostController {
     func directStatusPayload(includeToken: Bool) -> [String: Any] {
         let ifaces = DirectNetwork.listeningInterfaces(for: directConfig)
         let addresses = ifaces.map { iface -> [String: Any] in
+            let ifacePort = directConfig.port(forInterfaceName: iface.name)
             var row: [String: Any] = [
                 "interface": iface.name,
                 "address": iface.address,
                 "label": iface.label,
-                "url": DirectNetwork.baseURL(ip: iface.address, port: directConfig.port)
+                "port": Int(ifacePort),
+                "url": DirectNetwork.baseURL(ip: iface.address, port: ifacePort)
             ]
             if includeToken && !directConfig.token.isEmpty {
-                row["shareUrl"] = DirectNetwork.shareURL(ip: iface.address, port: directConfig.port, token: directConfig.token)
-                row["qrUrl"] = DirectNetwork.qrURL(ip: iface.address, port: directConfig.port, token: directConfig.token)
+                row["shareUrl"] = DirectNetwork.shareURL(ip: iface.address, port: ifacePort, token: directConfig.token)
+                row["qrUrl"] = DirectNetwork.qrURL(ip: iface.address, port: ifacePort, token: directConfig.token)
             }
             return row
         }
@@ -242,7 +251,7 @@ final class HostController {
         if let directError { payload["error"] = directError }
         if includeToken && !directConfig.token.isEmpty {
             payload["token"] = directConfig.token
-            payload["urls"] = ifaces.map { DirectNetwork.shareURL(ip: $0.address, port: directConfig.port, token: directConfig.token) }
+            payload["urls"] = ifaces.map { DirectNetwork.shareURL(ip: $0.address, port: directConfig.port(forInterfaceName: $0.name), token: directConfig.token) }
         }
         return payload
     }
@@ -281,7 +290,8 @@ final class HostController {
                         port: parsed.port,
                         rotateToken: parsed.rotateToken,
                         password: parsed.password,
-                        disabledInterfaces: parsed.disabledInterfaces
+                        disabledInterfaces: parsed.disabledInterfaces,
+                        interfacePorts: parsed.interfacePorts
                     ) { cont.resume(with: $0) }
                 }
                 response = directStatusPayload(includeToken: true)

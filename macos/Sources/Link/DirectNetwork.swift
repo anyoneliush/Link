@@ -19,20 +19,25 @@ struct DirectNetworkConfig: Equatable, Sendable {
     var token: String = ""
     var password: String = ""
     var disabledInterfaces: [String] = []
+    var interfacePorts: [String: UInt16] = [:]
 
     var dictionary: [String: Any] {
         var value: [String: Any] = ["enabled": enabled, "port": Int(port), "token": token]
         if !password.isEmpty { value["password"] = password }
         if !disabledInterfaces.isEmpty { value["disabledInterfaces"] = Array(Set(disabledInterfaces)).sorted() }
+        if !interfacePorts.isEmpty {
+            value["interfacePorts"] = Dictionary(uniqueKeysWithValues: interfacePorts.map { ($0.key, Int($0.value)) })
+        }
         return value
     }
 
-    init(enabled: Bool = false, port: UInt16 = defaultPort, token: String = "", password: String = "", disabledInterfaces: [String] = []) {
+    init(enabled: Bool = false, port: UInt16 = defaultPort, token: String = "", password: String = "", disabledInterfaces: [String] = [], interfacePorts: [String: UInt16] = [:]) {
         self.enabled = enabled
         self.port = port
         self.token = token
         self.password = password
         self.disabledInterfaces = disabledInterfaces
+        self.interfacePorts = interfacePorts
     }
 
     init?(dictionary dict: [String: Any]) {
@@ -44,6 +49,22 @@ struct DirectNetworkConfig: Equatable, Sendable {
         self.token = token
         self.password = (dict["password"] as? String) ?? ""
         self.disabledInterfaces = (dict["disabledInterfaces"] as? [String]) ?? []
+        self.interfacePorts = Self.parseInterfacePorts(dict["interfacePorts"])
+    }
+
+    func port(forInterfaceName name: String) -> UInt16 {
+        interfacePorts[name] ?? port
+    }
+
+    static func parseInterfacePorts(_ raw: Any?) -> [String: UInt16] {
+        guard let values = raw as? [String: Any] else { return [:] }
+        var result: [String: UInt16] = [:]
+        for (name, value) in values {
+            guard !name.isEmpty, let number = value as? NSNumber,
+                  let port = UInt16(exactly: number.intValue), isValidPort(port) else { continue }
+            result[name] = port
+        }
+        return result
     }
 
     private static let crockfordAlphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ".utf8)
@@ -615,7 +636,8 @@ enum SettingsStore {
                 let token = (sub["token"] as? String) ?? ""
                 let password = (sub["password"] as? String) ?? ""
                 let disabledInterfaces = (sub["disabledInterfaces"] as? [String]) ?? []
-                return DirectNetworkConfig(enabled: enabled, port: port, token: token, password: password, disabledInterfaces: disabledInterfaces)
+                let interfacePorts = DirectNetworkConfig.parseInterfacePorts(sub["interfacePorts"])
+                return DirectNetworkConfig(enabled: enabled, port: port, token: token, password: password, disabledInterfaces: disabledInterfaces, interfacePorts: interfacePorts)
             }
         }
         return DirectNetworkConfig(enabled: true)

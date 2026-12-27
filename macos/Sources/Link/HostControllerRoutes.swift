@@ -89,7 +89,7 @@ extension HostController {
     }
 
     @inline(never)
-    func parseDirectPost(_ req: HostRequest) throws -> (enabled: Bool?, port: UInt16?, rotateToken: Bool, password: String?, disabledInterfaces: [String]?) {
+    func parseDirectPost(_ req: HostRequest) throws -> (enabled: Bool?, port: UInt16?, rotateToken: Bool, password: String?, disabledInterfaces: [String]?, interfacePorts: [String: UInt16]?) {
         guard req.local else { throw PlatformError("Local access required.", status: 403) }
         let body = try JSONObject.decode(req.body)
         let enabled = try JSONObject.optBool(body, "enabled")
@@ -103,7 +103,8 @@ extension HostController {
         }
         let password = try JSONObject.optString(body, "password")
         let disabledInterfaces = body["disabledInterfaces"] as? [String]
-        return (enabled, portValue, rotateToken, password, disabledInterfaces)
+        let interfacePorts = body["interfacePorts"].map { DirectNetworkConfig.parseInterfacePorts($0) }
+        return (enabled, portValue, rotateToken, password, disabledInterfaces, interfacePorts)
     }
 
     private struct ParsedOffer {

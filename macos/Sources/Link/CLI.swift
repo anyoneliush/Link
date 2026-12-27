@@ -170,14 +170,16 @@ enum LinkCLI {
             let localSubnets = DirectNetwork.interfaceSubnets()
             let payload: [[String: Any]] = hosts.map { host in
                 let ordered = candidateOrder(host.hosts, localSubnets: localSubnets)
-                let reachable = ordered.ordered.first(where: { canReach(host: $0, port: host.port) })
+                let reachable = ordered.ordered.first(where: { canReach(host: $0, port: host.port(forAddress: $0)) })
                 let shownHost = reachable ?? ordered.preferred.first ?? host.host
-                let url = host.advertisedURL ?? "http://\(shownHost):\(host.port)/"
+                let shownPort = host.port(forAddress: shownHost)
+                let url = host.advertisedURL ?? "http://\(shownHost):\(shownPort)/"
                 var row: [String: Any] = [
                     "name": host.name,
                     "host": shownHost,
                     "addresses": host.hosts,
-                    "port": host.port,
+                    "port": shownPort,
+                    "ports": host.addressPorts,
                     "url": url,
                     "service": host.serviceType
                 ]
@@ -202,9 +204,10 @@ enum LinkCLI {
         let localSubnets = DirectNetwork.interfaceSubnets()
         for host in hosts {
             let ordered = candidateOrder(host.hosts, localSubnets: localSubnets)
-            let reachable = ordered.ordered.first(where: { canReach(host: $0, port: host.port) })
+            let reachable = ordered.ordered.first(where: { canReach(host: $0, port: host.port(forAddress: $0)) })
             let shownHost = reachable ?? ordered.preferred.first ?? host.host
-            puts("\(host.clientID ?? "-")\t\(host.name)\t\(shownHost):\(host.port)\t\(host.mac ?? "-")")
+            let shownPort = host.port(forAddress: shownHost)
+            puts("\(host.clientID ?? "-")\t\(host.name)\t\(shownHost):\(shownPort)\t\(host.mac ?? "-")")
         }
         return 0
     }
@@ -265,12 +268,15 @@ enum LinkCLI {
                     || $0.name.caseInsensitiveCompare(rawTarget) == .orderedSame
                     || $0.host.caseInsensitiveCompare(rawTarget) == .orderedSame
             }) {
-                let port = portOverride ?? match.port
                 let ordered = candidateOrder(match.hosts, localSubnets: DirectNetwork.interfaceSubnets())
-                guard let host = ordered.ordered.first(where: { canReach(host: $0, port: port) }) else {
+                guard let host = ordered.ordered.first(where: {
+                    let port = portOverride ?? match.port(forAddress: $0)
+                    return canReach(host: $0, port: port)
+                }) else {
                     let tried = ordered.ordered.joined(separator: ", ")
                     return fail("Client '\(match.name)' was discovered but no direct address answered as Link (tried \(tried)).")
                 }
+                let port = portOverride ?? match.port(forAddress: host)
                 let urlHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
                 guard let url = URL(string: "http://\(urlHost):\(port)/") else {
                     return fail("Could not build URL for discovered host \(match.name).")

@@ -14,6 +14,7 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         let broadcast: String?
         let clientID: String?
         let addresses: [String]
+        let portMap: [String: Int]
     }
 
     private let lock = NSLock()
@@ -37,7 +38,8 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         mac: String? = nil,
         broadcast: String? = nil,
         clientID: String? = nil,
-        addresses: [String] = []
+        addresses: [String] = [],
+        portMap: [String: Int] = [:]
     ) -> [String: Data] {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayName = trimmedName.isEmpty ? "Mac" : trimmedName
@@ -79,10 +81,17 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         if !uniqueAddresses.isEmpty {
             txt["addresses"] = Data(uniqueAddresses.joined(separator: ",").utf8)
         }
+        if !portMap.isEmpty {
+            let encoded = portMap.keys.sorted().compactMap { address -> String? in
+                guard uniqueAddresses.contains(address), let port = portMap[address], (1024...65535).contains(port) else { return nil }
+                return "\(address):\(port)"
+            }.joined(separator: ",")
+            if !encoded.isEmpty { txt["ports"] = Data(encoded.utf8) }
+        }
         return txt
     }
 
-    func sync(directPort: UInt16?, disabledInterfaces: [String] = []) {
+    func sync(directPort: UInt16?, disabledInterfaces: [String] = [], interfacePorts: [String: UInt16] = [:]) {
         if let directPort, directPort > 0 {
             let wakeInterface = WakeOnLAN.activeLANInterfaces().first
             let enabled = DirectNetwork.interfaces().filter { !disabledInterfaces.contains($0.name) }
@@ -91,13 +100,17 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
                 return
             }
             let addresses = enabled.map(\.address)
+            let ports = Dictionary(uniqueKeysWithValues: enabled.map { iface in
+                (iface.address, Int(interfacePorts[iface.name] ?? directPort))
+            })
             start(
                 host: enabled.first?.address,
                 port: directPort,
                 mac: wakeInterface?.mac,
                 broadcast: wakeInterface?.broadcast,
                 clientID: SettingsStore.loadClientID(),
-                addresses: addresses
+                addresses: addresses,
+                portMap: ports
             )
             return
         }
@@ -113,7 +126,8 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         mac: String? = nil,
         broadcast: String? = nil,
         clientID: String? = nil,
-        addresses: [String] = []
+        addresses: [String] = [],
+        portMap: [String: Int] = [:]
     ) {
         guard port > 0 else {
             stop()
@@ -139,7 +153,8 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
             mac: resolvedURL == nil ? mac : nil,
             broadcast: resolvedURL == nil ? broadcast : nil,
             clientID: resolvedURL == nil ? ClientIdentity.normalize(clientID) : nil,
-            addresses: seenAddresses
+            addresses: seenAddresses,
+            portMap: portMap.filter { seenAddresses.contains($0.key) }
         )
 
         lock.lock()
@@ -161,7 +176,8 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
                 mac: resolvedURL == nil ? mac : nil,
                 broadcast: resolvedURL == nil ? broadcast : nil,
                 clientID: resolvedURL == nil ? ClientIdentity.normalize(clientID) : nil,
-                addresses: seenAddresses
+                addresses: seenAddresses,
+                portMap: portMap.filter { seenAddresses.contains($0.key) }
             )
         )
 

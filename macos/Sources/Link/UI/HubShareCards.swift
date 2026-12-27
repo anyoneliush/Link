@@ -413,7 +413,9 @@ final class NetworkSettingsViewController: NSViewController {
     private var interfaces: [DirectNetworkInterface]
     private var disabledNames: Set<String>
     private var port: UInt16
+    private var interfacePorts: [String: UInt16]
     private let onToggle: (String, Bool) -> Void
+    private let onSetInterfacePort: (String, UInt16) -> Void
     private let onSetPort: (UInt16, @escaping @MainActor (String?) -> Void) -> Void
     private var hasPassword: Bool
     private let onSetPassword: (String, @escaping @MainActor (String?) -> Void) -> Void
@@ -436,8 +438,10 @@ final class NetworkSettingsViewController: NSViewController {
         interfaces: [DirectNetworkInterface],
         disabledNames: Set<String>,
         port: UInt16,
+        interfacePorts: [String: UInt16],
         hasPassword: Bool,
         onToggle: @escaping (String, Bool) -> Void,
+        onSetInterfacePort: @escaping (String, UInt16) -> Void,
         onSetPort: @escaping (UInt16, @escaping @MainActor (String?) -> Void) -> Void,
         onSetPassword: @escaping (String, @escaping @MainActor (String?) -> Void) -> Void,
         onDismiss: @escaping () -> Void
@@ -445,8 +449,10 @@ final class NetworkSettingsViewController: NSViewController {
         self.interfaces = interfaces
         self.disabledNames = disabledNames
         self.port = port
+        self.interfacePorts = interfacePorts
         self.hasPassword = hasPassword
         self.onToggle = onToggle
+        self.onSetInterfacePort = onSetInterfacePort
         self.onSetPort = onSetPort
         self.onSetPassword = onSetPassword
         self.onDismiss = onDismiss
@@ -485,11 +491,11 @@ final class NetworkSettingsViewController: NSViewController {
             portTitle,
             portRow,
             HubTheme.makeDivider(alpha: 0.4),
-            networkStack,
-            HubTheme.makeDivider(alpha: 0.4),
             passwordTitle,
             passwordStatusLabel,
             passwordRow,
+            HubTheme.makeDivider(alpha: 0.4),
+            networkStack,
             feedbackLabel,
         ], orientation: .vertical, alignment: .leading, spacing: 9)
         container.addSubview(stack)
@@ -501,8 +507,9 @@ final class NetworkSettingsViewController: NSViewController {
         feedbackLabel.isHidden = true
     }
 
-    func update(interfaces: [DirectNetworkInterface], disabledNames: Set<String>, port: UInt16, hasPassword: Bool) {
+    func update(interfaces: [DirectNetworkInterface], disabledNames: Set<String>, port: UInt16, interfacePorts: [String: UInt16], hasPassword: Bool) {
         self.port = port
+        self.interfacePorts = interfacePorts
         self.hasPassword = hasPassword
         self.interfaces = interfaces
         self.disabledNames = disabledNames
@@ -519,7 +526,17 @@ final class NetworkSettingsViewController: NSViewController {
         }
         switches = []
         for (index, iface) in interfaces.enumerated() {
-            let label = HubTheme.makeLabel("\(iface.label):\(port)", size: 12.5, weight: .medium, monospaced: true)
+            let label = HubTheme.makeLabel(iface.label, size: 12.5, weight: .medium, monospaced: true)
+            let portField = NSTextField()
+            portField.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            portField.alignment = .center
+            portField.stringValue = String(interfacePorts[iface.name] ?? port)
+            portField.placeholderString = String(port)
+            portField.tag = index
+            portField.target = self
+            portField.action = #selector(interfacePortChanged(_:))
+            portField.cell?.sendsActionOnEndEditing = true
+            portField.widthAnchor.constraint(equalToConstant: 52).isActive = true
             let toggle = NSSwitch()
             toggle.controlSize = .small
             toggle.state = disabledNames.contains(iface.name) ? .off : .on
@@ -527,7 +544,7 @@ final class NetworkSettingsViewController: NSViewController {
             toggle.target = self
             toggle.action = #selector(toggleChanged(_:))
             toggle.setContentHuggingPriority(.required, for: .horizontal)
-            let row = HubTheme.makeStack([label, HubTheme.makeSpacer(priority: .init(1)), toggle], orientation: .horizontal, alignment: .centerY, spacing: 8)
+            let row = HubTheme.makeStack([label, HubTheme.makeSpacer(priority: .init(1)), portField, toggle], orientation: .horizontal, alignment: .centerY, spacing: 6)
             networkStack.addArrangedSubview(row)
             switches.append(toggle)
         }
@@ -565,6 +582,7 @@ final class NetworkSettingsViewController: NSViewController {
                 self.showFeedback(err)
             } else {
                 self.port = UInt16(value)
+                self.interfacePorts = [:]
                 self.rebuildNetworks()
             }
         }
@@ -623,6 +641,21 @@ final class NetworkSettingsViewController: NSViewController {
         }
     }
 
+    @objc private func interfacePortChanged(_ sender: NSTextField) {
+        guard sender.tag >= 0, sender.tag < interfaces.count else { return }
+        let iface = interfaces[sender.tag]
+        let value = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number = Int(value), DirectNetworkConfig.isValidPort(number) else {
+            NSSound.beep()
+            sender.stringValue = String(interfacePorts[iface.name] ?? port)
+            showFeedback(AppLanguage.shared.t("direct.portInvalid"))
+            return
+        }
+        showFeedback(nil)
+        interfacePorts[iface.name] = UInt16(number)
+        onSetInterfacePort(iface.name, UInt16(number))
+    }
+
     @objc private func toggleChanged(_ sender: NSSwitch) {
         guard sender.tag >= 0, sender.tag < interfaces.count else { return }
         let iface = interfaces[sender.tag]
@@ -644,6 +677,7 @@ final class DirectShareCard: NSObject {
     var onToggleEnabled: ((Bool) -> Void)?
     var onSelectAddress: ((String) -> Void)?
     var onToggleInterface: ((String, Bool) -> Void)?
+    var onSetInterfacePort: ((String, UInt16) -> Void)?
     var onCopyLink: (() -> Void)?
     var onRotateToken: (() -> Void)?
     var onSetPort: ((UInt16, @escaping @MainActor (String?) -> Void) -> Void)?
@@ -685,6 +719,7 @@ final class DirectShareCard: NSObject {
     private var enabledInterfaceNames: Set<String> = []
     private var selectedInterfaceAddress: String?
     private var currentPort: UInt16 = DirectNetworkConfig.defaultPort
+    private var currentInterfacePorts: [String: UInt16] = [:]
     private var portPopover: NSPopover?
     private var passwordPopover: NSPopover?
     private var networkPopover: NSPopover?
@@ -756,7 +791,7 @@ final class DirectShareCard: NSObject {
 
         let buttonRow = HubTheme.makeStack([copyButton, rotateButton, networkSettingsButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
         let leftControls = HubTheme.makeStack([noInterfaceLabel, interfacePicker, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
-        leftControls.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        leftControls.widthAnchor.constraint(equalToConstant: 244).isActive = true
         leftControls.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         let bodyRow = HubTheme.makeStack([leftControls, HubTheme.makeSpacer(minWidth: 8, priority: .init(1)), qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
 
@@ -775,6 +810,7 @@ final class DirectShareCard: NSObject {
     func update(state: HubState, lang: AppLanguage) {
         titleLabel.stringValue = lang.t("direct.title")
         currentPort = state.directPort
+        currentInterfacePorts = state.directInterfacePorts
         portLabel.stringValue = ":\(state.directPort)"
         portPill.customAccessibilityLabel = "\(lang.t("direct.portTitle")) :\(state.directPort)"
         portPill.toolTip = lang.t("direct.portTooltip")
@@ -787,14 +823,17 @@ final class DirectShareCard: NSObject {
         if state.directError != nil {
             subtitleLabel.stringValue = lang.t("ai.directFailed")
             subtitleLabel.textColor = .systemOrange
+            subtitleLabel.isHidden = false
             aiRow.isHidden = false
             configureAICopyButton(aiCopyButton, copied: state.aiCopiedTarget == .direct, lang: lang)
         } else {
             aiRow.isHidden = true
             if state.directEnabled {
-                subtitleLabel.stringValue = lang.t("direct.active")
+                subtitleLabel.stringValue = ""
+                subtitleLabel.isHidden = true
                 subtitleLabel.textColor = .secondaryLabelColor
             } else {
+                subtitleLabel.isHidden = false
                 subtitleLabel.stringValue = lang.t("direct.inactive")
                 subtitleLabel.textColor = .secondaryLabelColor
             }
@@ -816,6 +855,7 @@ final class DirectShareCard: NSObject {
                 interfaces: currentInterfaces,
                 disabledNames: Set(currentInterfaces.map(\.name).filter { !enabledInterfaceNames.contains($0) }),
                 port: state.directPort,
+                interfacePorts: state.directInterfacePorts,
                 hasPassword: state.directPasswordSet
             )
         }
@@ -931,8 +971,10 @@ final class DirectShareCard: NSObject {
             interfaces: currentInterfaces,
             disabledNames: disabled,
             port: currentPort,
+            interfacePorts: currentInterfacePorts,
             hasPassword: hasPassword,
             onToggle: { [weak self] name, enabled in self?.onToggleInterface?(name, enabled) },
+            onSetInterfacePort: { [weak self] name, port in self?.onSetInterfacePort?(name, port) },
             onSetPort: { [weak self] port, done in
                 guard let self, let handler = self.onSetPort else { done(nil); return }
                 handler(port, done)

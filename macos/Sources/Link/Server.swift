@@ -88,6 +88,7 @@ actor HostHTTPServer {
     private let pacer: HTTPTransferPacer
     private var directListeners: [String: TailHTTPServer] = [:]
     private var directTasks: [String: Task<Void, Never>] = [:]
+    private var directListenerPorts: [String: UInt16] = [:]
     private let directAdvertiser = DirectNetworkAdvertiser()
     var directConfig = DirectNetworkConfig()
     private var directBoundPort: UInt16 = 0
@@ -179,7 +180,8 @@ actor HostHTTPServer {
     private func syncAdvertiser() {
         directAdvertiser.sync(
             directPort: directConfig.enabled ? directBoundPort : nil,
-            disabledInterfaces: directConfig.disabledInterfaces
+            disabledInterfaces: directConfig.disabledInterfaces,
+            interfacePorts: directConfig.interfacePorts
         )
     }
     func waitUntilListening() async throws { try await listener.waitUntilListening() }
@@ -251,9 +253,11 @@ actor HostHTTPServer {
         guard gen == directGeneration else { return }
 
         let enabled = DirectNetwork.listeningInterfaces(for: config)
-        var listenerAddresses = Set(enabled.map(\.address))
-        listenerAddresses.insert("127.0.0.1")
-        let needsRestart = !existingAlive || directConfig.port != config.port || Set(directListeners.keys) != listenerAddresses
+        var desiredPorts: [String: UInt16] = [:]
+        for iface in enabled { desiredPorts[iface.address] = config.port(forInterfaceName: iface.name) }
+        desiredPorts["127.0.0.1"] = config.port
+        let listenerAddresses = Set(desiredPorts.keys)
+        let needsRestart = !existingAlive || Set(directListeners.keys) != listenerAddresses || directListenerPorts != desiredPorts
         if !needsRestart {
             directConfig = config
             if shouldRevoke {
@@ -270,22 +274,23 @@ actor HostHTTPServer {
         for address in deadAddresses {
             if let server = directListeners.removeValue(forKey: address) { await server.stop() }
             directTasks.removeValue(forKey: address)?.cancel()
+            directListenerPorts.removeValue(forKey: address)
         }
 
         var candidateServers: [String: TailHTTPServer] = [:]
         var candidateTasks: [String: Task<Void, Never>] = [:]
+        var candidatePorts: [String: UInt16] = [:]
         var newlyStartedAddresses: [String] = []
-        let samePort = directConfig.port == config.port
-        if samePort {
-            for (address, server) in directListeners where listenerAddresses.contains(address) {
-                candidateServers[address] = server
-                candidateTasks[address] = directTasks[address]
-            }
+        for (address, server) in directListeners where listenerAddresses.contains(address) && directListenerPorts[address] == desiredPorts[address] {
+            candidateServers[address] = server
+            candidateTasks[address] = directTasks[address]
+            candidatePorts[address] = directListenerPorts[address]
         }
 
         do {
             for address in listenerAddresses.sorted() where candidateServers[address] == nil {
-                let server = TailHTTPServer(host: address, port: config.port, reuse: true, pacer: pacer)
+                guard let port = desiredPorts[address] else { continue }
+                let server = TailHTTPServer(host: address, port: port, reuse: true, pacer: pacer)
                 let task = Task {
                     do { try await server.run { request in await self.httpResponseDirect(to: request) } }
                     catch is CancellationError { }
@@ -300,6 +305,7 @@ actor HostHTTPServer {
                 }
                 candidateServers[address] = server
                 candidateTasks[address] = task
+                candidatePorts[address] = port
                 newlyStartedAddresses.append(address)
                 guard gen == directGeneration else {
                     for (_, started) in candidateServers { await started.stop() }
@@ -319,6 +325,7 @@ actor HostHTTPServer {
         let oldTasks = directTasks
         directListeners = candidateServers
         directTasks = candidateTasks
+        directListenerPorts = candidatePorts
         directConfig = config
         if shouldRevoke {
             directSessions.removeAll()
@@ -332,9 +339,6 @@ actor HostHTTPServer {
             await server.stop()
             oldTasks[address]?.cancel()
         }
-        if !samePort {
-            for task in oldTasks.values { task.cancel() }
-        }
     }
 
     private func stopDirect() async {
@@ -344,6 +348,7 @@ actor HostHTTPServer {
         let tasks = directTasks
         directListeners = [:]
         directTasks = [:]
+        directListenerPorts = [:]
         for server in servers.values { await server.stop() }
         for task in tasks.values { task.cancel() }
     }
