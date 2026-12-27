@@ -561,6 +561,13 @@ final class ModernButton: HubActionControl {
         updateVisuals()
     }
 
+    func setFlexibleWidth() {
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        contentStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.lineBreakMode = .byTruncatingTail
+    }
+
     override func layout() {
         super.layout()
         CATransaction.begin()

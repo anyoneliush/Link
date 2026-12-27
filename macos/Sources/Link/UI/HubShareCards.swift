@@ -185,10 +185,7 @@ private struct QRCodeBadge {
 @MainActor
 private func configureShareCopyButton(_ button: ModernButton, copied: Bool, lang: AppLanguage) {
     button.variant = copied ? .success : .primary
-    button.setStableWidth(
-        forTitles: [lang.t("share.copyLink"), lang.t("share.copied")],
-        leadingSymbols: ["link", "checkmark"]
-    )
+    button.setFlexibleWidth()
     button.configure(
         title: copied ? lang.t("share.copied") : lang.t("share.copyLink"),
         leadingSymbol: copied ? "checkmark" : "link"
