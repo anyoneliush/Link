@@ -409,10 +409,91 @@ final class PasswordEditorViewController: NSViewController {
 
 // MARK: - Direct Share Card
 
+final class NetworkSettingsViewController: NSViewController {
+    private var interfaces: [DirectNetworkInterface]
+    private var disabledNames: Set<String>
+    private let port: UInt16
+    private let onToggle: (String, Bool) -> Void
+    private let onDismiss: () -> Void
+    private let stack = HubTheme.makeStack(orientation: .vertical, alignment: .leading, spacing: 8)
+    private var switches: [NSSwitch] = []
+
+    init(
+        interfaces: [DirectNetworkInterface],
+        disabledNames: Set<String>,
+        port: UInt16,
+        onToggle: @escaping (String, Bool) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.interfaces = interfaces
+        self.disabledNames = disabledNames
+        self.port = port
+        self.onToggle = onToggle
+        self.onDismiss = onDismiss
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required convenience init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let container = NSView()
+        container.addSubview(stack)
+        container.pinSize(width: 310)
+        stack.pinEdges(to: container, inset: 14)
+        self.view = container
+        rebuild()
+    }
+
+    func update(interfaces: [DirectNetworkInterface], disabledNames: Set<String>) {
+        self.interfaces = interfaces
+        self.disabledNames = disabledNames
+        if isViewLoaded { rebuild() }
+    }
+
+    private func rebuild() {
+        for view in stack.arrangedSubviews {
+            stack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        switches = []
+        let title = HubTheme.makeLabel(AppLanguage.shared.t("direct.networksHelp"), size: 11, color: .secondaryLabelColor, singleLine: false)
+        title.preferredMaxLayoutWidth = 280
+        stack.addArrangedSubview(title)
+        for (index, iface) in interfaces.enumerated() {
+            let label = HubTheme.makeLabel("\(iface.label):\(port)", size: 12.5, weight: .medium, monospaced: true)
+            let toggle = NSSwitch()
+            toggle.controlSize = .small
+            toggle.state = disabledNames.contains(iface.name) ? .off : .on
+            toggle.tag = index
+            toggle.target = self
+            toggle.action = #selector(toggleChanged(_:))
+            toggle.setContentHuggingPriority(.required, for: .horizontal)
+            let row = HubTheme.makeStack([label, HubTheme.makeSpacer(priority: .init(1)), toggle], orientation: .horizontal, alignment: .centerY, spacing: 8)
+            stack.addArrangedSubview(row)
+            switches.append(toggle)
+        }
+    }
+
+    @objc private func toggleChanged(_ sender: NSSwitch) {
+        guard sender.tag >= 0, sender.tag < interfaces.count else { return }
+        let iface = interfaces[sender.tag]
+        let enabled = sender.state == .on
+        let currentlyEnabled = interfaces.filter { !disabledNames.contains($0.name) }.count
+        if !enabled && currentlyEnabled <= 1 {
+            NSSound.beep()
+            sender.state = .on
+            return
+        }
+        if enabled { disabledNames.remove(iface.name) } else { disabledNames.insert(iface.name) }
+        onToggle(iface.name, enabled)
+    }
+}
+
 @MainActor
 final class DirectShareCard: NSObject {
     let view = NSView()
     var onToggleEnabled: ((Bool) -> Void)?
+    var onSelectAddress: ((String) -> Void)?
     var onToggleInterface: ((String, Bool) -> Void)?
     var onCopyLink: (() -> Void)?
     var onRotateToken: (() -> Void)?
@@ -444,6 +525,7 @@ final class DirectShareCard: NSObject {
     private let interfacePicker = HubActionControl()
     private let interfaceLabel = HubTheme.makeLabel("", size: 12.5, weight: .medium, monospaced: true)
     private let interfaceChevron = HubTheme.makeSymbolView("chevron.up.down", size: 10, weight: .semibold, tint: .secondaryLabelColor)
+    private let networkSettingsButton = ModernButton(variant: .icon, compact: false, leadingSymbol: "gearshape")
     private let copyButton = ModernButton(variant: .primary, compact: false)
     private let rotateButton = ModernButton(variant: .icon, compact: false, leadingSymbol: "arrow.clockwise")
     private let aiCopyButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("ai.copy"))
@@ -456,6 +538,7 @@ final class DirectShareCard: NSObject {
     private var currentPort: UInt16 = DirectNetworkConfig.defaultPort
     private var portPopover: NSPopover?
     private var passwordPopover: NSPopover?
+    private var networkPopover: NSPopover?
     private var hasPassword = false
 
     override init() {
@@ -517,8 +600,7 @@ final class DirectShareCard: NSObject {
         interfacePicker.addSubview(pickerStack)
         pickerStack.pinEdges(to: interfacePicker, horizontal: 10, vertical: 0)
         interfacePicker.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        interfacePicker.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
-        interfacePicker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        interfacePicker.widthAnchor.constraint(equalToConstant: 270).isActive = true
         interfacePicker.onAppearance = { ctrl, dark, hovering in
             guard let layer = ctrl.layer else { return }
             if dark {
@@ -542,8 +624,12 @@ final class DirectShareCard: NSObject {
         rotateButton.customAccessibilityLabel = AppLanguage.shared.t("direct.rotateHelp")
         rotateButton.setContentHuggingPriority(.required, for: .horizontal)
         rotateButton.onClick = { [weak self] in self?.onRotateToken?() }
+        networkSettingsButton.toolTip = AppLanguage.shared.t("direct.networksHelp")
+        networkSettingsButton.customAccessibilityLabel = AppLanguage.shared.t("direct.networksHelp")
+        networkSettingsButton.setContentHuggingPriority(.required, for: .horizontal)
+        networkSettingsButton.onClick = { [weak self] in self?.toggleNetworkSettingsPopover() }
 
-        let buttonRow = HubTheme.makeStack([copyButton, rotateButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let buttonRow = HubTheme.makeStack([copyButton, rotateButton, networkSettingsButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
         let leftControls = HubTheme.makeStack([noInterfaceLabel, interfacePicker, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
         leftControls.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         let bodyRow = HubTheme.makeStack([leftControls, HubTheme.makeSpacer(minWidth: 8, priority: .init(1)), qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
@@ -592,12 +678,20 @@ final class DirectShareCard: NSObject {
         expandedStack.isHidden = !state.directEnabled
 
         if !state.directEnabled {
+            networkPopover?.close()
             return
         }
 
         currentInterfaces = state.directAllInterfaces
         enabledInterfaceNames = Set(state.directInterfaces.map(\.name))
-        if currentInterfaces.isEmpty {
+        if let popover = networkPopover, popover.isShown,
+           let editor = popover.contentViewController as? NetworkSettingsViewController {
+            editor.update(
+                interfaces: currentInterfaces,
+                disabledNames: Set(currentInterfaces.map(\.name).filter { !enabledInterfaceNames.contains($0) })
+            )
+        }
+        if state.directInterfaces.isEmpty {
             noInterfaceLabel.stringValue = lang.t("direct.noInterface")
             noInterfaceLabel.isHidden = false
             interfacePicker.isHidden = true
@@ -608,8 +702,7 @@ final class DirectShareCard: NSObject {
             if let selected = state.directInterfaces.first(where: { $0.address == state.selectedDirectAddress })
                 ?? state.directInterfaces.first {
                 selectedInterfaceAddress = selected.address
-                let extra = state.directInterfaces.count - 1
-                interfaceLabel.stringValue = extra > 0 ? "\(selected.label)  ·  +\(extra)" : selected.label
+                interfaceLabel.stringValue = selected.label
                 interfacePicker.customAccessibilityLabel = selected.label
                 interfacePicker.toolTip = lang.t("direct.networksHelp")
             } else {
@@ -617,7 +710,7 @@ final class DirectShareCard: NSObject {
                 interfaceLabel.stringValue = lang.t("direct.noInterface")
                 interfacePicker.toolTip = lang.t("direct.networksHelp")
             }
-            interfaceChevron.isHidden = currentInterfaces.count <= 1
+            interfaceChevron.isHidden = state.directInterfaces.count <= 1
         }
 
         let shareURL = state.directShareURL
@@ -634,26 +727,22 @@ final class DirectShareCard: NSObject {
     }
 
     private func showInterfaceMenu() {
-        guard !currentInterfaces.isEmpty else { return }
+        guard currentInterfaces.contains(where: { enabledInterfaceNames.contains($0.name) }) else { return }
         let menu = NSMenu()
         for iface in currentInterfaces {
-            let item = NSMenuItem(title: iface.label, action: #selector(interfaceToggled(_:)), keyEquivalent: "")
+            guard enabledInterfaceNames.contains(iface.name) else { continue }
+            let item = NSMenuItem(title: iface.label, action: #selector(interfaceSelected(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = iface.name
-            item.state = enabledInterfaceNames.contains(iface.name) ? .on : .off
+            item.representedObject = iface.address
+            item.state = iface.address == selectedInterfaceAddress ? .on : .off
             menu.addItem(item)
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: interfacePicker.bounds.maxY + 4), in: interfacePicker)
     }
 
-    @objc private func interfaceToggled(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String else { return }
-        let enabled = !enabledInterfaceNames.contains(name)
-        if !enabled && enabledInterfaceNames.count <= 1 {
-            NSSound.beep()
-            return
-        }
-        onToggleInterface?(name, enabled)
+    @objc private func interfaceSelected(_ sender: NSMenuItem) {
+        guard let address = sender.representedObject as? String else { return }
+        onSelectAddress?(address)
     }
 
     func togglePortPopover() {
@@ -700,5 +789,24 @@ final class DirectShareCard: NSObject {
 
     func closePasswordPopover() {
         passwordPopover?.close()
+    }
+
+    func toggleNetworkSettingsPopover() {
+        if let popover = networkPopover, popover.isShown {
+            popover.close()
+            return
+        }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        let disabled = Set(currentInterfaces.map(\.name).filter { !enabledInterfaceNames.contains($0) })
+        popover.contentViewController = NetworkSettingsViewController(
+            interfaces: currentInterfaces,
+            disabledNames: disabled,
+            port: currentPort,
+            onToggle: { [weak self] name, enabled in self?.onToggleInterface?(name, enabled) },
+            onDismiss: { [weak popover] in popover?.close() }
+        )
+        popover.show(relativeTo: networkSettingsButton.bounds, of: networkSettingsButton, preferredEdge: .maxY)
+        networkPopover = popover
     }
 }

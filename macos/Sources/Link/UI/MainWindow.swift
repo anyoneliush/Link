@@ -176,6 +176,7 @@ final class HubViewController: NSViewController {
 
     private func bindCallbacks() {
         directCard.onToggleEnabled = { [weak self] in self?.model.setDirectEnabled($0) }
+        directCard.onSelectAddress = { [weak self] in self?.model.selectedDirectAddress = $0 }
         directCard.onToggleInterface = { [weak self] name, enabled in
             self?.model.setDirectInterface(name, enabled: enabled)
         }

@@ -259,7 +259,7 @@ enum DirectNetwork {
 
             let name = String(cString: current.pointee.ifa_name)
             let kind = classify(ip: ip, interfaceName: name)
-            let item = DirectNetworkInterface(name: name, address: ip, label: "\(kind) · \(name) · \(ip)")
+            let item = DirectNetworkInterface(name: name, address: ip, label: "\(kind) · \(ip)")
             if isLinkLocal {
                 linkLocalResults.append(item)
             } else {
