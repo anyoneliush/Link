@@ -1,6 +1,19 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
+repo_root="$(cd .. && pwd)"
+dev_keychain="$repo_root/.signing/link-dev.keychain-db"
+dev_keychain_pass="$repo_root/.signing/p12-password.txt"
+if [[ -f "$dev_keychain" && -f "$dev_keychain_pass" ]]; then
+    security unlock-keychain -p "$(cat "$dev_keychain_pass")" "$dev_keychain" >/dev/null 2>&1 || true
+    if ! security list-keychains -d user | grep -Fq "$dev_keychain"; then
+        existing_keychains=()
+        while IFS= read -r keychain; do
+            existing_keychains+=("${keychain//\"/}")
+        done < <(security list-keychains -d user)
+        security list-keychains -d user -s "$dev_keychain" "${existing_keychains[@]}" || true
+    fi
+fi
 
 configuration=${CONFIGURATION:-release}
 ui_test=${TAILREMOTE_UI_TEST:-0}
@@ -91,6 +104,13 @@ if [[ -n "${SIGN_IDENTITY:-}" ]]; then
     identity=$SIGN_IDENTITY
 else
     identities=$(security find-identity -v -p codesigning)
+    dev_identity=""
+    if [[ -f "$dev_keychain" ]]; then
+        dev_identity=$(security find-identity -p codesigning "$dev_keychain" 2>/dev/null | awk -F'"' '/"Link Local Development"/ {print $2; exit}')
+        if [[ -n "$dev_identity" ]]; then
+            identities+=$'\n'"\"$dev_identity\""
+        fi
+    fi
     identity=""
     for installed in "$HOME/Applications/Link.app" "/Applications/Link.app"; do
         if [[ -d "$installed" ]]; then
@@ -106,6 +126,9 @@ else
     fi
     if [[ -z "$identity" ]]; then
         identity=$(awk -F'"' '/"Apple Development:/ {print $2; exit}' <<< "$identities")
+    fi
+    if [[ -z "$identity" && -n "$dev_identity" ]]; then
+        identity=$dev_identity
     fi
     identity=${identity:--}
 fi

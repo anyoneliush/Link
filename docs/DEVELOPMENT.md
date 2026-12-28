@@ -14,9 +14,16 @@ ARCH=arm64 ./macos/build.sh --release
 # output: macos/.build/Link.app ; CLI executable: Link.app/Contents/MacOS/Link
 ```
 
-On Apple Silicon, `ARCH=x86_64` cross-compiles the Intel build. `./macos/install.sh` installs to `~/Applications/Link.app` and writes a small `lk` launcher in `/usr/local/bin`, `/opt/homebrew/bin`, or `~/.local/bin` when writable. With no arguments the launcher prints status if Link is already running, or asks LaunchServices to open the GUI and returns immediately otherwise.
+On Apple Silicon, `ARCH=x86_64` cross-compiles the Intel build. `./macos/install.sh` installs to `~/Applications/Link.app` and writes a small `lk` launcher in `/usr/local/bin`, `/opt/homebrew/bin`, or `~/.local/bin` when writable. With no arguments the launcher prints status if Link is already running, or starts the headless background service when stopped. Use `lk gui` to open the optional control window and `lk stop` to stop the service.
 
 Local settings live under `~/Library/Application Support/Link/`. For isolated tests, override the settings path with `TAILREMOTE_SETTINGS_PATH` (internal compatibility environment variable).
+
+### Local development signing (macOS)
+
+The mini development checkout carries an untracked `.signing/` directory with a project-local keychain (`link-dev.keychain-db`) holding a self-signed code-signing certificate and key named **Link Local Development** (SHA-1 `37:5E:0A:41:C9:49:04:7C:EE:B2:60:08:70:7F:29:4E:82:3E:AC:BF`), its password file (`p12-password.txt`), the public certificate and a PKCS#12 bundle. This directory is in `.gitignore`; never commit the private key, p12 or password.
+
+`macos/build.sh` automatically unlocks this keychain, adds it to the user keychain search list if needed, and uses the Link Local Development identity when present (so both debug and release builds share a stable designated requirement: `identifier "com.anyoneliush.link" and certificate root = H"375e0a41c949047ceeb26008707f294e823eacbf"`). No `SIGN_IDENTITY` override is required. The installed `/Applications/Link.app` must be re-signed once with this identity (and macOS permissions granted once more); future rebuilds with the same certificate keep TCC permissions. A user-level trust-root change is not required for `codesign --sign`/`codesign --verify` on this setup.
+
 
 ### Windows
 
