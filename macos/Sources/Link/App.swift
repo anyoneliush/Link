@@ -323,17 +323,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         let updateTitle: String?
-        switch updater.state {
-        case .available(let release):
-            updateTitle = AppLanguage.t("menu.updateAvailable", ["version": release.version])
-        case .downloading(let version, let progress):
-            updateTitle = AppLanguage.t("update.downloading", ["version": version, "pct": "\(Int(progress * 100))"])
-        case .verifying:
-            updateTitle = AppLanguage.t("update.verifying")
-        case .installing:
-            updateTitle = AppLanguage.t("update.installing")
-        case .idle, .checking, .error:
+        if AppUpdater.temporarilyDisabled {
             updateTitle = nil
+        } else {
+            switch updater.state {
+            case .available(let release):
+                updateTitle = AppLanguage.t("menu.updateAvailable", ["version": release.version])
+            case .downloading(let version, let progress):
+                updateTitle = AppLanguage.t("update.downloading", ["version": version, "pct": "\(Int(progress * 100))"])
+            case .verifying:
+                updateTitle = AppLanguage.t("update.verifying")
+            case .installing:
+                updateTitle = AppLanguage.t("update.installing")
+            case .idle, .checking, .error:
+                updateTitle = nil
+            }
         }
         if let updateTitle {
             menu.addItem(withTitle: updateTitle, action: #selector(checkForUpdates), keyEquivalent: "").target = self

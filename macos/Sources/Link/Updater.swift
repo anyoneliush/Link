@@ -5,6 +5,9 @@ import Foundation
 final class AppUpdater {
     static let shared = AppUpdater()
     static let didChangeNotification = Notification.Name("LinkAppUpdaterDidChange")
+    /// Fork-local kill switch: upstream's manifest currently advertises the
+    /// original TailRemote app. Leave disabled until Link has its own feed.
+    nonisolated static let temporarilyDisabled = true
 
     nonisolated static let manifestURL = URL(string: "https://updates.tailremote.com/latest.json")!
     private static let appBundleRequiredMessage = "Automatic updates are only available when running from Link.app."
@@ -111,6 +114,7 @@ final class AppUpdater {
     }
 
     func startAutomaticChecks() {
+        guard !Self.temporarilyDisabled else { return }
         guard periodicTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + .seconds(6), repeating: .seconds(24 * 60 * 60), leeway: .seconds(60))
@@ -122,6 +126,7 @@ final class AppUpdater {
     }
 
     func checkIfStale(minInterval: TimeInterval = 5 * 60) {
+        guard !Self.temporarilyDisabled else { return }
         guard now().timeIntervalSince(lastCheckedAt) >= minInterval else { return }
         checkForUpdates(manual: false)
     }
@@ -131,6 +136,10 @@ final class AppUpdater {
         showAlerts: Bool = true,
         completion: (@MainActor (String?) -> Void)? = nil
     ) {
+        if self === AppUpdater.shared && Self.temporarilyDisabled {
+            completion?(nil)
+            return
+        }
         if manifestCheckInFlight {
             pendingManualAlert = pendingManualAlert || (manual && showAlerts)
             if let completion { checkWaiters.append(completion) }

@@ -325,24 +325,28 @@ final class HubViewController: NSViewController {
                 updater.retryInstall()
             }
         case .idle, .checking:
-            let btn = makeFooterHoverControl(hoverTint: .labelColor, hoverAlpha: 0.06)
             let versionLabel = HubTheme.makeLabel("v\(state.appVersion)", size: 12, weight: .medium, monospaced: true, color: .secondaryLabelColor)
             versionLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-            let stack = HubTheme.makeStack([versionLabel], orientation: .horizontal, alignment: .centerY, spacing: 5)
-            if case .checking = state.updaterState {
-                let sp = NSProgressIndicator()
-                sp.style = .spinning
-                sp.controlSize = .mini
-                sp.startAnimation(nil)
-                stack.addArrangedSubview(sp)
+            if AppUpdater.temporarilyDisabled {
+                next = HubTheme.makeStack([versionLabel], orientation: .horizontal, alignment: .centerY, spacing: 0)
+            } else {
+                let btn = makeFooterHoverControl(hoverTint: .labelColor, hoverAlpha: 0.06)
+                let stack = HubTheme.makeStack([versionLabel], orientation: .horizontal, alignment: .centerY, spacing: 5)
+                if case .checking = state.updaterState {
+                    let sp = NSProgressIndicator()
+                    sp.style = .spinning
+                    sp.controlSize = .mini
+                    sp.startAnimation(nil)
+                    stack.addArrangedSubview(sp)
+                }
+                btn.addSubview(stack)
+                stack.pinEdges(to: btn, horizontal: 6, vertical: 2)
+                btn.hoverLabel = versionLabel
+                btn.toolTip = lang.t("menu.checkUpdates")
+                btn.customAccessibilityLabel = "v\(state.appVersion), \(lang.t("menu.checkUpdates"))"
+                btn.onClick = { updater.checkForUpdates(manual: true) }
+                next = btn
             }
-            btn.addSubview(stack)
-            stack.pinEdges(to: btn, horizontal: 6, vertical: 2)
-            btn.hoverLabel = versionLabel
-            btn.toolTip = lang.t("menu.checkUpdates")
-            btn.customAccessibilityLabel = "v\(state.appVersion), \(lang.t("menu.checkUpdates"))"
-            btn.onClick = { updater.checkForUpdates(manual: true) }
-            next = btn
         }
 
         footerUpdateBox.addSubview(next)
