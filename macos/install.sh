@@ -17,6 +17,7 @@ install_lk() {
     mkdir -p "$dir"
     cat > "$cli" <<EOF
 #!/bin/sh
+# Link CLI wrapper (managed by Link.app)
 APP="$app"
 BIN="\$APP/Contents/MacOS/Link"
 if [ "\$#" -eq 0 ]; then

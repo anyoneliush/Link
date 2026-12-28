@@ -5,6 +5,59 @@ import Foundation
 enum LinkCLI {
     private static let notRunningMsg = "Link is not running. Run `lk start` first."
 
+    /// Keep the shell command in sync with the installed app. This only runs for
+    /// stable app locations (not .build, not a mounted DMG), and never overwrites
+    /// an unrelated `lk` executable.
+    static func installOrUpdateWrapperIfNeeded() {
+        let bundlePath = Bundle.main.bundleURL.resolvingSymlinksInPath().path
+        let home = NSHomeDirectory()
+        guard bundlePath.hasPrefix("/Applications/") || bundlePath.hasPrefix(home + "/Applications/") else { return }
+        let escapedPath = NSRegularExpression.escapedPattern(for: bundlePath)
+        let content = """
+        #!/bin/sh
+        # Link CLI wrapper (managed by Link.app)
+        APP="\(bundlePath)"
+        BIN="$APP/Contents/MacOS/Link"
+        if [ "$#" -eq 0 ]; then
+            if /usr/bin/pgrep -f '^\(escapedPath)/Contents/MacOS/Link( |$)' >/dev/null 2>&1; then
+                exec "$BIN"
+            fi
+            exec "$BIN" start
+        fi
+        exec "$BIN" "$@"
+        """
+        let fm = FileManager.default
+        let candidatePaths = ["/usr/local/bin/lk", home + "/.local/bin/lk", "/opt/homebrew/bin/lk"]
+        var target: String?
+        for path in candidatePaths {
+            guard let existing = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+            if existing.hasPrefix("#!/bin/sh"), existing.contains("Contents/MacOS/Link") {
+                target = path
+                break
+            }
+        }
+        if target == nil {
+            for dir in ["/usr/local/bin", home + "/.local/bin", "/opt/homebrew/bin"] {
+                if !fm.fileExists(atPath: dir) {
+                    guard dir == home + "/.local/bin" else { continue }
+                    try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                }
+                let path = dir + "/lk"
+                guard !fm.fileExists(atPath: path), fm.isWritableFile(atPath: dir) else { continue }
+                target = path
+                break
+            }
+        }
+        guard let target else { return }
+        if let current = try? String(contentsOfFile: target, encoding: .utf8), current == content { return }
+        do {
+            try content.write(toFile: target, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target)
+        } catch {
+            NSLog("Link CLI wrapper install failed: %@", error.localizedDescription)
+        }
+    }
+
     static func shouldHandle(_ args: [String]) -> Bool {
         guard args.count >= 2 else { return false }
         let first = args[1]

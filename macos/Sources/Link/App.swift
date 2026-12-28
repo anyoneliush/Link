@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.installMainMenu(on: NSApp)
+        LinkCLI.installOrUpdateWrapperIfNeeded()
         UNUserNotificationCenter.current().delegate = self
         DistributedNotificationCenter.default().addObserver(
             self,

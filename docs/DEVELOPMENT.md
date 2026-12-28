@@ -14,6 +14,8 @@ ARCH=arm64 ./macos/build.sh --release
 # output: macos/.build/Link.app ; CLI executable: Link.app/Contents/MacOS/Link
 ```
 
+When the app is launched from `/Applications` or `~/Applications`, it also installs or updates the `lk` shell wrapper automatically in the first writable existing CLI location (`/usr/local/bin`, `~/.local/bin`, or `/opt/homebrew/bin`); an existing unrelated `lk` is never overwritten. The wrapper is the same service-first script written by `install.sh`.
+
 On Apple Silicon, `ARCH=x86_64` cross-compiles the Intel build. `./macos/install.sh` installs to `~/Applications/Link.app` and writes a small `lk` launcher in `/usr/local/bin`, `/opt/homebrew/bin`, or `~/.local/bin` when writable. With no arguments the launcher prints status if Link is already running, or starts the headless background service when stopped. Use `lk gui` to open the optional control window and `lk stop` to stop the service.
 
 Local settings live under `~/Library/Application Support/Link/`. For isolated tests, override the settings path with `TAILREMOTE_SETTINGS_PATH` (internal compatibility environment variable).
