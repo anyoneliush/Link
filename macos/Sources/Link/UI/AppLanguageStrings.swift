@@ -121,6 +121,9 @@ extension AppLanguage {
     settings.ip
     settings.port
     settings.status
+    settings.tab.basic
+    settings.tab.system
+    settings.tab.network
     """
 
     private static let rawTables: [(String, String)] = [
@@ -207,6 +210,9 @@ extension AppLanguage {
         IP address
         Port
         Status
+        Basics
+        System
+        Network
         """),
         ("zh-Hans", """
         Link · 仅本地
@@ -291,6 +297,9 @@ extension AppLanguage {
         IP 地址
         端口
         状态
+        基础
+        系统
+        网络
         """),
         ("zh-Hant", """
         Link · 僅本機
@@ -375,6 +384,9 @@ extension AppLanguage {
         IP 位址
         連接埠
         狀態
+        基本
+        系統
+        網路
         """),
         ("ja", """
         Link · ローカル
@@ -459,6 +471,9 @@ extension AppLanguage {
         IP アドレス
         ポート
         状態
+        基本
+        システム
+        ネットワーク
         """),
         ("ko", """
         Link · 로컬
@@ -543,6 +558,9 @@ extension AppLanguage {
         IP 주소
         포트
         상태
+        기본
+        시스템
+        네트워크
         """),
         ("de", """
         Link · Lokal
@@ -627,6 +645,9 @@ extension AppLanguage {
         IP-Adresse
         Port
         Status
+        Allgemein
+        System
+        Netzwerk
         """),
         ("fr", """
         Link · Local
@@ -711,6 +732,9 @@ extension AppLanguage {
         Adresse IP
         Port
         État
+        Général
+        Système
+        Réseau
         """),
         ("es", """
         Link · Local
@@ -795,6 +819,9 @@ extension AppLanguage {
         Dirección IP
         Puerto
         Estado
+        General
+        Sistema
+        Red
         """),
         ("pt", """
         Link · Local
@@ -879,6 +906,9 @@ extension AppLanguage {
         Endereço IP
         Porta
         Estado
+        Geral
+        Sistema
+        Rede
         """),
     ]
 }

@@ -431,9 +431,10 @@ final class NetworkSettingsViewController: NSViewController {
     private let passwordSaveButton = ModernButton(variant: .primary, compact: true)
     private let passwordClearButton = ModernButton(variant: .secondary, compact: true)
     private let feedbackLabel = HubTheme.makeLabel("", size: 11, color: .systemOrange, singleLine: false)
-    private let basicTitleLabel = HubTheme.makeLabel("", size: 11.5, weight: .semibold, color: .secondaryLabelColor)
-    private let systemTitleLabel = HubTheme.makeLabel("", size: 11.5, weight: .semibold, color: .secondaryLabelColor)
-    private let interfacesTitleLabel = HubTheme.makeLabel("", size: 11.5, weight: .semibold, color: .secondaryLabelColor)
+    private let tabControl = NSSegmentedControl(labels: ["", "", ""], trackingMode: .selectOne, target: nil, action: nil)
+    private let pageStack = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 0)
+    private var outerStack: NSStackView!
+    private var pages: [NSView] = []
     private var switches: [NSSwitch] = []
     private var portApplying = false
     private var passwordApplying = false
@@ -487,10 +488,6 @@ final class NetworkSettingsViewController: NSViewController {
         let lang = AppLanguage.shared
         let container = NSView()
 
-        basicTitleLabel.stringValue = lang.t("settings.basic")
-        systemTitleLabel.stringValue = lang.t("settings.system")
-        interfacesTitleLabel.stringValue = lang.t("settings.interfaces")
-
         // MARK: Basic network configuration
         portField.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         portField.placeholderString = String(DirectNetworkConfig.defaultPort)
@@ -521,7 +518,6 @@ final class NetworkSettingsViewController: NSViewController {
 
         let basicContent = HubTheme.makeStack([portGroup, HubTheme.makeDivider(alpha: 0.3), passwordGroup], orientation: .vertical, alignment: .leading, spacing: 10)
         let basicCard = makeSettingsCard(basicContent)
-        let basicSection = HubTheme.makeStack([basicTitleLabel, basicCard], orientation: .vertical, alignment: .width, spacing: 6)
 
         // MARK: System features
         func makeServiceRow(_ titleKey: String, helpKey: String?, toggle: NSSwitch, tag: Int) -> NSView {
@@ -540,14 +536,26 @@ final class NetworkSettingsViewController: NSViewController {
         let launchAtLoginRow = makeServiceRow("footer.launchAtLogin", helpKey: nil, toggle: launchAtLoginSwitch, tag: 1)
         let systemContent = HubTheme.makeStack([lockScreenRow, HubTheme.makeDivider(alpha: 0.3), launchAtLoginRow], orientation: .vertical, alignment: .width, spacing: 0)
         let systemCard = makeSettingsCard(systemContent)
-        let systemSection = HubTheme.makeStack([systemTitleLabel, systemCard], orientation: .vertical, alignment: .width, spacing: 6)
 
         // MARK: Network interface table
         let networkCard = makeSettingsCard(networkStack)
-        let interfacesSection = HubTheme.makeStack([interfacesTitleLabel, networkCard], orientation: .vertical, alignment: .width, spacing: 6)
+        pages = [basicCard, systemCard, networkCard]
+        for page in pages { pageStack.addArrangedSubview(page) }
+        for (index, page) in pages.enumerated() { page.isHidden = index != 0 }
+
+        tabControl.segmentStyle = .rounded
+        tabControl.segmentDistribution = .fillEqually
+        tabControl.controlSize = .regular
+        tabControl.selectedSegment = 0
+        tabControl.target = self
+        tabControl.action = #selector(tabChanged(_:))
+        tabControl.translatesAutoresizingMaskIntoConstraints = false
+        tabControl.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        setTabTitles(lang)
 
         feedbackLabel.preferredMaxLayoutWidth = contentWidth
-        let outer = HubTheme.makeStack([basicSection, systemSection, interfacesSection, feedbackLabel], orientation: .vertical, alignment: .width, spacing: 14)
+        let outer = HubTheme.makeStack([tabControl, pageStack, feedbackLabel], orientation: .vertical, alignment: .width, spacing: 12)
+        outerStack = outer
         container.addSubview(outer)
         container.pinSize(width: panelWidth)
         outer.pinEdges(to: container, inset: 16)
@@ -556,6 +564,34 @@ final class NetworkSettingsViewController: NSViewController {
         updatePasswordControls()
         updateServiceControls()
         feedbackLabel.isHidden = true
+        view.layoutSubtreeIfNeeded()
+        preferredContentSize = NSSize(width: panelWidth, height: fittedPanelHeight())
+    }
+
+    private func setTabTitles(_ lang: AppLanguage) {
+        tabControl.setLabel(lang.t("settings.tab.basic"), forSegment: 0)
+        tabControl.setLabel(lang.t("settings.tab.system"), forSegment: 1)
+        tabControl.setLabel(lang.t("settings.tab.network"), forSegment: 2)
+    }
+
+    @objc private func tabChanged(_ sender: NSSegmentedControl) {
+        showTab(sender.selectedSegment)
+    }
+
+    private func showTab(_ index: Int) {
+        guard pages.indices.contains(index) else { return }
+        for (offset, page) in pages.enumerated() { page.isHidden = offset != index }
+        view.layoutSubtreeIfNeeded()
+        let height = fittedPanelHeight()
+        preferredContentSize = NSSize(width: panelWidth, height: height)
+        if let window = view.window {
+            window.setContentSize(NSSize(width: panelWidth, height: height))
+        }
+    }
+
+    private func fittedPanelHeight() -> CGFloat {
+        view.layoutSubtreeIfNeeded()
+        return ceil(outerStack.fittingSize.height + 32)
     }
 
     func update(interfaces: [DirectNetworkInterface], disabledNames: Set<String>, port: UInt16, interfacePorts: [String: UInt16], hasPassword: Bool, lockScreenAccess: Bool, launchAtLogin: Bool) {
@@ -567,6 +603,7 @@ final class NetworkSettingsViewController: NSViewController {
         self.interfaces = interfaces
         self.disabledNames = disabledNames
         guard isViewLoaded else { return }
+        setTabTitles(AppLanguage.shared)
         if !portApplying { portField.stringValue = String(port) }
         rebuildNetworks()
         updatePasswordControls()
