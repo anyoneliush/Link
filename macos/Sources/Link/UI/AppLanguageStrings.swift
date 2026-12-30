@@ -114,6 +114,13 @@ extension AppLanguage {
     direct.passwordHint
     direct.passwordClear
     devices.connectFailed
+    settings.basic
+    settings.system
+    settings.interfaces
+    settings.type
+    settings.ip
+    settings.port
+    settings.status
     """
 
     private static let rawTables: [(String, String)] = [
@@ -193,6 +200,13 @@ extension AppLanguage {
         Persistent password; token and password both work
         Clear password
         Could not connect to that device
+        Network basics
+        System features
+        Network interfaces
+        Type
+        IP address
+        Port
+        Status
         """),
         ("zh-Hans", """
         Link · 仅本地
@@ -270,6 +284,13 @@ extension AppLanguage {
         常驻密码；一次性 token 与密码均可使用
         清除密码
         连接设备失败
+        网络基础配置
+        系统功能
+        网络接口配置
+        类型
+        IP 地址
+        端口
+        状态
         """),
         ("zh-Hant", """
         Link · 僅本機
@@ -347,6 +368,13 @@ extension AppLanguage {
         常駐密碼；一次性 token 與密碼均可使用
         清除密碼
         連線裝置失敗
+        網路基本設定
+        系統功能
+        網路介面設定
+        類型
+        IP 位址
+        連接埠
+        狀態
         """),
         ("ja", """
         Link · ローカル
@@ -424,6 +452,13 @@ extension AppLanguage {
         固定パスワード。ワンタイムトークンと両方利用可能
         パスワードを消去
         デバイスに接続できませんでした
+        ネットワーク基本設定
+        システム機能
+        ネットワークインターフェース
+        種類
+        IP アドレス
+        ポート
+        状態
         """),
         ("ko", """
         Link · 로컬
@@ -501,6 +536,13 @@ extension AppLanguage {
         고정 비밀번호; 일회용 토큰과 비밀번호 모두 사용 가능
         비밀번호 지우기
         기기에 연결할 수 없습니다
+        네트워크 기본 설정
+        시스템 기능
+        네트워크 인터페이스
+        유형
+        IP 주소
+        포트
+        상태
         """),
         ("de", """
         Link · Lokal
@@ -578,6 +620,13 @@ extension AppLanguage {
         Dauerhaftes Passwort; Token und Passwort funktionieren
         Passwort löschen
         Verbindung zum Gerät fehlgeschlagen
+        Netzwerkgrundlagen
+        Systemfunktionen
+        Netzwerkschnittstellen
+        Typ
+        IP-Adresse
+        Port
+        Status
         """),
         ("fr", """
         Link · Local
@@ -655,6 +704,13 @@ extension AppLanguage {
         Mot de passe persistant ; jeton et mot de passe acceptés
         Effacer le mot de passe
         Impossible de se connecter à cet appareil
+        Paramètres réseau
+        Fonctions système
+        Interfaces réseau
+        Type
+        Adresse IP
+        Port
+        État
         """),
         ("es", """
         Link · Local
@@ -732,6 +788,13 @@ extension AppLanguage {
         Contraseña persistente; token y contraseña funcionan
         Borrar contraseña
         No se pudo conectar con ese dispositivo
+        Configuración de red
+        Funciones del sistema
+        Interfaces de red
+        Tipo
+        Dirección IP
+        Puerto
+        Estado
         """),
         ("pt", """
         Link · Local
@@ -809,6 +872,13 @@ extension AppLanguage {
         Senha persistente; token e senha funcionam
         Limpar senha
         Não foi possível conectar a esse dispositivo
+        Configurações de rede
+        Funções do sistema
+        Interfaces de rede
+        Tipo
+        Endereço IP
+        Porta
+        Estado
         """),
     ]
 }

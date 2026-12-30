@@ -423,7 +423,7 @@ final class NetworkSettingsViewController: NSViewController {
     private let onDismiss: () -> Void
     private let lockScreenSwitch = NSSwitch()
     private let launchAtLoginSwitch = NSSwitch()
-    private let networkStack = HubTheme.makeStack(orientation: .vertical, alignment: .leading, spacing: 8)
+    private let networkStack = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 0)
     private let portField = NSTextField()
     private let portApplyButton = ModernButton(variant: .primary, compact: true)
     private let passwordField = NSSecureTextField()
@@ -431,11 +431,22 @@ final class NetworkSettingsViewController: NSViewController {
     private let passwordSaveButton = ModernButton(variant: .primary, compact: true)
     private let passwordClearButton = ModernButton(variant: .secondary, compact: true)
     private let feedbackLabel = HubTheme.makeLabel("", size: 11, color: .systemOrange, singleLine: false)
+    private let basicTitleLabel = HubTheme.makeLabel("", size: 11.5, weight: .semibold, color: .secondaryLabelColor)
+    private let systemTitleLabel = HubTheme.makeLabel("", size: 11.5, weight: .semibold, color: .secondaryLabelColor)
+    private let interfacesTitleLabel = HubTheme.makeLabel("", size: 11.5, weight: .semibold, color: .secondaryLabelColor)
     private var switches: [NSSwitch] = []
     private var portApplying = false
     private var passwordApplying = false
     private var portGen: UInt64 = 0
     private var passwordGen: UInt64 = 0
+
+    private let panelWidth: CGFloat = 360
+    private let contentWidth: CGFloat = 304
+    private let typeColumnWidth: CGFloat = 42
+    private let ipColumnWidth: CGFloat = 132
+    private let portColumnWidth: CGFloat = 58
+    private let statusColumnWidth: CGFloat = 46
+    private let columnGap: CGFloat = 8
 
     init(
         interfaces: [DirectNetworkInterface],
@@ -476,58 +487,70 @@ final class NetworkSettingsViewController: NSViewController {
         let lang = AppLanguage.shared
         let container = NSView()
 
-        let portTitle = HubTheme.makeLabel(lang.t("direct.portTitle"), size: 12.5, weight: .semibold)
-        portField.translatesAutoresizingMaskIntoConstraints = false
-        portField.font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        basicTitleLabel.stringValue = lang.t("settings.basic")
+        systemTitleLabel.stringValue = lang.t("settings.system")
+        interfacesTitleLabel.stringValue = lang.t("settings.interfaces")
+
+        // MARK: Basic network configuration
+        portField.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         portField.placeholderString = String(DirectNetworkConfig.defaultPort)
         portField.stringValue = String(port)
-        portField.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        portField.setAccessibilityLabel(lang.t("direct.portTitle"))
         portApplyButton.configure(title: lang.t("direct.portApply"))
+        portApplyButton.setStableWidth(forTitles: [lang.t("direct.portApply")])
         portApplyButton.onClick = { [weak self] in self?.applyPort() }
-        let portRow = HubTheme.makeStack([portField, portApplyButton, HubTheme.makeSpacer(priority: .init(1))], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let portBox = SettingsFieldBox(field: portField)
+        portBox.widthAnchor.constraint(equalToConstant: 142).isActive = true
+        let portRow = HubTheme.makeStack([portBox, portApplyButton, HubTheme.makeSpacer(priority: .init(1))], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let portGroup = HubTheme.makeStack([HubTheme.makeLabel(lang.t("direct.portTitle"), size: 12, weight: .medium), portRow], orientation: .vertical, alignment: .leading, spacing: 5)
 
-        let passwordTitle = HubTheme.makeLabel(lang.t("direct.passwordTitle"), size: 12.5, weight: .semibold)
-        passwordField.translatesAutoresizingMaskIntoConstraints = false
+        passwordField.font = NSFont.systemFont(ofSize: 13)
         passwordField.placeholderString = lang.t("direct.passwordPlaceholder")
-        passwordField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        passwordField.setAccessibilityLabel(lang.t("direct.passwordTitle"))
         passwordSaveButton.configure(title: lang.t("direct.portApply"))
+        passwordSaveButton.setStableWidth(forTitles: [lang.t("direct.portApply")])
         passwordSaveButton.onClick = { [weak self] in self?.applyPassword() }
         passwordClearButton.configure(title: lang.t("direct.passwordClear"))
+        passwordClearButton.setStableWidth(forTitles: [lang.t("direct.passwordClear")])
         passwordClearButton.onClick = { [weak self] in self?.clearPassword() }
-        let passwordButtons = HubTheme.makeStack([passwordSaveButton, passwordClearButton, HubTheme.makeSpacer(priority: .init(1))], orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let passwordRow = HubTheme.makeStack([passwordField, passwordButtons], orientation: .vertical, alignment: .leading, spacing: 8)
-        passwordField.widthAnchor.constraint(equalToConstant: 276).isActive = true
+        let passwordBox = SettingsFieldBox(field: passwordField)
+        passwordBox.widthAnchor.constraint(equalToConstant: 142).isActive = true
+        let passwordHeader = HubTheme.makeStack([HubTheme.makeLabel(lang.t("direct.passwordTitle"), size: 12, weight: .medium), HubTheme.makeSpacer(priority: .init(1)), passwordStatusLabel], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let passwordRow = HubTheme.makeStack([passwordBox, passwordSaveButton, passwordClearButton, HubTheme.makeSpacer(priority: .init(1))], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let passwordGroup = HubTheme.makeStack([passwordHeader, passwordRow], orientation: .vertical, alignment: .leading, spacing: 5)
 
-        func serviceRow(titleKey: String, helpKey: String?, control: NSSwitch, tag: Int) -> NSStackView {
+        let basicContent = HubTheme.makeStack([portGroup, HubTheme.makeDivider(alpha: 0.3), passwordGroup], orientation: .vertical, alignment: .leading, spacing: 10)
+        let basicCard = makeSettingsCard(basicContent)
+        let basicSection = HubTheme.makeStack([basicTitleLabel, basicCard], orientation: .vertical, alignment: .width, spacing: 6)
+
+        // MARK: System features
+        func makeServiceRow(_ titleKey: String, helpKey: String?, toggle: NSSwitch, tag: Int) -> NSView {
             let label = HubTheme.makeLabel(lang.t(titleKey), size: 12.5, weight: .medium)
             if let helpKey { label.toolTip = lang.t(helpKey) }
-            control.controlSize = .small
-            control.tag = tag
-            control.target = self
-            control.action = #selector(serviceSwitchChanged(_:))
-            control.setContentHuggingPriority(.required, for: .horizontal)
-            return HubTheme.makeStack([label, HubTheme.makeSpacer(priority: .init(1)), control], orientation: .horizontal, alignment: .centerY, spacing: 8)
+            toggle.controlSize = .small
+            toggle.tag = tag
+            toggle.target = self
+            toggle.action = #selector(serviceSwitchChanged(_:))
+            toggle.setContentHuggingPriority(.required, for: .horizontal)
+            toggle.widthAnchor.constraint(equalToConstant: 32).isActive = true
+            let content = HubTheme.makeStack([label, HubTheme.makeSpacer(priority: .init(1)), toggle], orientation: .horizontal, alignment: .centerY, spacing: 8)
+            return makeHoverRow(content, height: 32, leadingInset: 2, trailingInset: 2)
         }
-        let lockScreenRow = serviceRow(titleKey: "footer.remoteUnlock", helpKey: "footer.remoteUnlockHelp", control: lockScreenSwitch, tag: 0)
-        let launchAtLoginRow = serviceRow(titleKey: "footer.launchAtLogin", helpKey: nil, control: launchAtLoginSwitch, tag: 1)
+        let lockScreenRow = makeServiceRow("footer.remoteUnlock", helpKey: "footer.remoteUnlockHelp", toggle: lockScreenSwitch, tag: 0)
+        let launchAtLoginRow = makeServiceRow("footer.launchAtLogin", helpKey: nil, toggle: launchAtLoginSwitch, tag: 1)
+        let systemContent = HubTheme.makeStack([lockScreenRow, HubTheme.makeDivider(alpha: 0.3), launchAtLoginRow], orientation: .vertical, alignment: .width, spacing: 0)
+        let systemCard = makeSettingsCard(systemContent)
+        let systemSection = HubTheme.makeStack([systemTitleLabel, systemCard], orientation: .vertical, alignment: .width, spacing: 6)
 
-        let stack = HubTheme.makeStack([
-            portTitle,
-            portRow,
-            HubTheme.makeDivider(alpha: 0.4),
-            passwordTitle,
-            passwordStatusLabel,
-            passwordRow,
-            HubTheme.makeDivider(alpha: 0.4),
-            lockScreenRow,
-            launchAtLoginRow,
-            HubTheme.makeDivider(alpha: 0.4),
-            networkStack,
-            feedbackLabel,
-        ], orientation: .vertical, alignment: .leading, spacing: 9)
-        container.addSubview(stack)
-        container.pinSize(width: 310)
-        stack.pinEdges(to: container, inset: 14)
+        // MARK: Network interface table
+        let networkCard = makeSettingsCard(networkStack)
+        let interfacesSection = HubTheme.makeStack([interfacesTitleLabel, networkCard], orientation: .vertical, alignment: .width, spacing: 6)
+
+        feedbackLabel.preferredMaxLayoutWidth = contentWidth
+        let outer = HubTheme.makeStack([basicSection, systemSection, interfacesSection, feedbackLabel], orientation: .vertical, alignment: .width, spacing: 14)
+        container.addSubview(outer)
+        container.pinSize(width: panelWidth)
+        outer.pinEdges(to: container, inset: 16)
         self.view = container
         rebuildNetworks()
         updatePasswordControls()
@@ -550,24 +573,93 @@ final class NetworkSettingsViewController: NSViewController {
         updateServiceControls()
     }
 
+    private func makeSettingsCard(_ content: NSView) -> ThemedView {
+        let card = HubTheme.makeCard(cornerRadius: 12, hasShadow: false)
+        card.addSubview(content)
+        content.pinEdges(to: card, inset: 12)
+        return card
+    }
+
+    private func makeHoverRow(_ content: NSView, height: CGFloat, leadingInset: CGFloat, trailingInset: CGFloat) -> SettingsHoverRow {
+        let row = SettingsHoverRow(frame: .zero)
+        row.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: leadingInset),
+            content.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -trailingInset),
+            content.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            row.heightAnchor.constraint(equalToConstant: height),
+        ])
+        return row
+    }
+
+    private func tableHeaderLabel(_ text: String, width: CGFloat, alignment: NSTextAlignment) -> NSTextField {
+        let label = HubTheme.makeLabel(text, size: 10.5, weight: .semibold, color: .tertiaryLabelColor)
+        label.alignment = alignment
+        label.widthAnchor.constraint(equalToConstant: width).isActive = true
+        return label
+    }
+
     private func rebuildNetworks() {
         for view in networkStack.arrangedSubviews {
             networkStack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
         switches = []
+        let lang = AppLanguage.shared
+
+        guard !interfaces.isEmpty else {
+            let empty = HubTheme.makeLabel(lang.t("direct.noInterface"), size: 12, color: .secondaryLabelColor, singleLine: false)
+            empty.preferredMaxLayoutWidth = contentWidth - 4
+            let holder = NSView()
+            holder.addSubview(empty)
+            NSLayoutConstraint.activate([
+                empty.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 2),
+                empty.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
+                holder.heightAnchor.constraint(equalToConstant: 32),
+            ])
+            networkStack.addArrangedSubview(holder)
+            return
+        }
+
+        let typeHeader = tableHeaderLabel(lang.t("settings.type"), width: typeColumnWidth, alignment: .left)
+        let ipHeader = tableHeaderLabel(lang.t("settings.ip"), width: ipColumnWidth, alignment: .left)
+        let portHeader = tableHeaderLabel(lang.t("settings.port"), width: portColumnWidth, alignment: .center)
+        let statusHeader = tableHeaderLabel(lang.t("settings.status"), width: statusColumnWidth, alignment: .center)
+        let header = HubTheme.makeStack([typeHeader, ipHeader, portHeader, statusHeader], orientation: .horizontal, alignment: .centerY, spacing: columnGap)
+        let headerHolder = NSView()
+        headerHolder.addSubview(header)
+        NSLayoutConstraint.activate([
+            header.leadingAnchor.constraint(equalTo: headerHolder.leadingAnchor, constant: 2),
+            header.centerYAnchor.constraint(equalTo: headerHolder.centerYAnchor),
+            headerHolder.heightAnchor.constraint(equalToConstant: 20),
+        ])
+        networkStack.addArrangedSubview(headerHolder)
+        networkStack.addArrangedSubview(HubTheme.makeDivider(alpha: 0.3))
+
         for (index, iface) in interfaces.enumerated() {
-            let label = HubTheme.makeLabel(iface.label, size: 12.5, weight: .medium, monospaced: true)
-            let portField = NSTextField()
-            portField.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-            portField.alignment = .center
-            portField.stringValue = String(interfacePorts[iface.name] ?? port)
-            portField.placeholderString = String(port)
-            portField.tag = index
-            portField.target = self
-            portField.action = #selector(interfacePortChanged(_:))
-            portField.cell?.sendsActionOnEndEditing = true
-            portField.widthAnchor.constraint(equalToConstant: 52).isActive = true
+            let kind = DirectNetwork.classify(ip: iface.address, interfaceName: iface.name)
+            let typeLabel = HubTheme.makeLabel(kind, size: 11, weight: .semibold, monospaced: true, color: kind == "LAN" ? .controlAccentColor : .secondaryLabelColor)
+            typeLabel.widthAnchor.constraint(equalToConstant: typeColumnWidth).isActive = true
+            typeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+            let ipLabel = HubTheme.makeLabel(iface.address, size: 11.5, weight: .medium, monospaced: true)
+            ipLabel.lineBreakMode = .byClipping
+            ipLabel.widthAnchor.constraint(equalToConstant: ipColumnWidth).isActive = true
+            ipLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+            let field = NSTextField()
+            field.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            field.alignment = .center
+            field.stringValue = String(interfacePorts[iface.name] ?? port)
+            field.placeholderString = String(port)
+            field.tag = index
+            field.target = self
+            field.action = #selector(interfacePortChanged(_:))
+            field.cell?.sendsActionOnEndEditing = true
+            field.setAccessibilityLabel("\(lang.t("settings.port")) \(iface.address)")
+            let fieldBox = SettingsFieldBox(field: field)
+            fieldBox.widthAnchor.constraint(equalToConstant: portColumnWidth).isActive = true
+
             let toggle = NSSwitch()
             toggle.controlSize = .small
             toggle.state = disabledNames.contains(iface.name) ? .off : .on
@@ -575,9 +667,24 @@ final class NetworkSettingsViewController: NSViewController {
             toggle.target = self
             toggle.action = #selector(toggleChanged(_:))
             toggle.setContentHuggingPriority(.required, for: .horizontal)
-            let row = HubTheme.makeStack([label, HubTheme.makeSpacer(priority: .init(1)), portField, toggle], orientation: .horizontal, alignment: .centerY, spacing: 6)
+            toggle.translatesAutoresizingMaskIntoConstraints = false
+            toggle.widthAnchor.constraint(equalToConstant: 32).isActive = true
+            let statusHolder = NSView()
+            statusHolder.translatesAutoresizingMaskIntoConstraints = false
+            statusHolder.widthAnchor.constraint(equalToConstant: statusColumnWidth).isActive = true
+            statusHolder.addSubview(toggle)
+            NSLayoutConstraint.activate([
+                toggle.centerXAnchor.constraint(equalTo: statusHolder.centerXAnchor),
+                toggle.centerYAnchor.constraint(equalTo: statusHolder.centerYAnchor),
+            ])
+
+            let content = HubTheme.makeStack([typeLabel, ipLabel, fieldBox, statusHolder], orientation: .horizontal, alignment: .centerY, spacing: columnGap)
+            let row = makeHoverRow(content, height: 32, leadingInset: 2, trailingInset: 0)
             networkStack.addArrangedSubview(row)
             switches.append(toggle)
+            if index < interfaces.count - 1 {
+                networkStack.addArrangedSubview(HubTheme.makeDivider(alpha: 0.3))
+            }
         }
     }
 
