@@ -42,8 +42,8 @@ const EN_DICT = {
   "conn.connecting": "Connecting to your desktop…",
   "conn.connectingTo": "Connecting to {name}…",
   "conn.authPrompt": "Enter password or one-time code to connect",
-  "conn.authPlaceholder": "Password or one-time code"
-  "conn.passwordPlaceholder": "Password"
+  "conn.authPlaceholder": "Password or one-time code",
+  "conn.passwordPlaceholder": "Password",
   "conn.orUseToken": "or use a one-time code",
   "conn.connect": "Connect",
   "conn.badToken": "Incorrect password or one-time code.",
