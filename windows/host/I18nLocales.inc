@@ -56,6 +56,16 @@ constexpr char kZhHansBlob[] =
     "关闭\0"
     "复制给 AI 排错\0"
     "已复制 · 粘贴给 AI\0"
+    "基础\0"
+    "系统\0"
+    "网络\0"
+    "类型\0"
+    "IP 地址\0"
+    "端口\0"
+    "状态\0"
+    "设置\0"
+    "访问令牌\0"
+    "轮换\0"
 ;
 
 
@@ -117,6 +127,16 @@ constexpr char kZhHantBlob[] =
     "關閉\0"
     "複製給 AI 診斷\0"
     "已複製 · 貼給 AI\0"
+    "基本\0"
+    "系統\0"
+    "網路\0"
+    "類型\0"
+    "IP 位址\0"
+    "連接埠\0"
+    "狀態\0"
+    "設定\0"
+    "存取權杖\0"
+    "輪換\0"
 ;
 
 
@@ -178,6 +198,16 @@ constexpr char kJaBlob[] =
     "閉じる\0"
     "AI 診断用にコピー\0"
     "コピー済み · AI に貼り付け\0"
+    "基本\0"
+    "システム\0"
+    "ネットワーク\0"
+    "種類\0"
+    "IP アドレス\0"
+    "ポート\0"
+    "状態\0"
+    "設定\0"
+    "アクセストークン\0"
+    "再生成\0"
 ;
 
 
@@ -239,6 +269,16 @@ constexpr char kKoBlob[] =
     "닫기\0"
     "AI용으로 복사\0"
     "복사됨 · AI에 붙여넣기\0"
+    "기본\0"
+    "시스템\0"
+    "네트워크\0"
+    "유형\0"
+    "IP 주소\0"
+    "포트\0"
+    "상태\0"
+    "설정\0"
+    "액세스 토큰\0"
+    "재생성\0"
 ;
 
 
@@ -300,6 +340,16 @@ constexpr char kDeBlob[] =
     "Schließen\0"
     "Für KI kopieren\0"
     "Kopiert · In KI einfügen\0"
+    "Allgemein\0"
+    "System\0"
+    "Netzwerk\0"
+    "Typ\0"
+    "IP-Adresse\0"
+    "Port\0"
+    "Status\0"
+    "Einstellungen\0"
+    "Zugriffstoken\0"
+    "Erneuern\0"
 ;
 
 
@@ -361,6 +411,16 @@ constexpr char kFrBlob[] =
     "Fermer\0"
     "Copier pour l’IA\0"
     "Copié · Coller dans l’IA\0"
+    "Général\0"
+    "Système\0"
+    "Réseau\0"
+    "Type\0"
+    "Adresse IP\0"
+    "Port\0"
+    "État\0"
+    "Réglages\0"
+    "Jeton d’accès\0"
+    "Renouveler\0"
 ;
 
 
@@ -422,6 +482,16 @@ constexpr char kEsBlob[] =
     "Cerrar\0"
     "Copiar para IA\0"
     "Copiado · Pegar en IA\0"
+    "General\0"
+    "Sistema\0"
+    "Red\0"
+    "Tipo\0"
+    "Dirección IP\0"
+    "Puerto\0"
+    "Estado\0"
+    "Ajustes\0"
+    "Token de acceso\0"
+    "Regenerar\0"
 ;
 
 
@@ -483,4 +553,14 @@ constexpr char kPtBlob[] =
     "Fechar\0"
     "Copiar para IA\0"
     "Copiado · Cole na IA\0"
+    "Geral\0"
+    "Sistema\0"
+    "Rede\0"
+    "Tipo\0"
+    "Endereço IP\0"
+    "Porta\0"
+    "Estado\0"
+    "Configurações\0"
+    "Token de acesso\0"
+    "Regenerar\0"
 ;

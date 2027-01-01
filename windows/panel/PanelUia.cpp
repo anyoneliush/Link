@@ -6,7 +6,8 @@ namespace panel_ui {
 namespace {
 
 std::vector<int> visibleInteractiveIds() {
-    std::vector<int> ids{WinMinBtn, WinCloseBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
+    std::vector<int> ids{WinMinBtn, WinCloseBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn,
+                         DirResetBtn, DirSettingsBtn};
     ids.insert(ids.end(), {FooterVersion, RemoteUnlock, Login});
     std::erase_if(ids, [](int id) { return id < 0 || id >= int(controls.size()) || !controls[id].visible; });
     return ids;
@@ -22,6 +23,7 @@ std::wstring automationIdFor(int id) {
     case DirToggle:     return L"DirToggle";
     case DirCopyBtn:    return L"DirCopyBtn";
     case DirResetBtn:   return L"DirResetBtn";
+    case DirSettingsBtn:return L"DirSettingsBtn";
     case DirPortPill:   return L"DirPortPill";
     case DirAddrCombo:  return L"DirAddrCombo";
     case FooterVersion: return L"FooterVersion";
@@ -40,6 +42,7 @@ std::wstring nameFor(int id) {
     case WinCloseBtn:  return L"Close";
     case DirToggle:    return T(tv::i18n::Key::DirectCardTitle);
     case DirResetBtn:  return T(tv::i18n::Key::DirectRotateTooltip);
+    case DirSettingsBtn:return T(tv::i18n::Key::SettingsButton);
     default: break;
     }
     if (id >= 0 && id < int(controls.size()) && !controls[id].text.empty()) {

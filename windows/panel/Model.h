@@ -13,7 +13,7 @@
 
 namespace panel {
 struct DirectAddress {
-    std::wstring label, url, shareUrl, qrUrl;
+    std::wstring label, address, url, shareUrl, qrUrl;
 };
 struct Snapshot {
     std::wstring name;
@@ -134,6 +134,7 @@ inline Snapshot fetch(std::optional<bool> setting) {
             if (!a.isObject()) return;
             s.directAddresses.push_back({
                 wide(a.str("label")),
+                wide(a.str("address")),
                 wide(a.str("url")),
                 wide(a.str("shareUrl")),
                 wide(a.str("qrUrl")),

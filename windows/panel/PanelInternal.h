@@ -63,6 +63,7 @@ enum ID {
     WinMinBtn = 28,
     WinCloseBtn = 29,
     FooterVersion = 30,
+    DirSettingsBtn = 31,
     DirCopyAiBtn = 33,
     StatusLabel, SectionLabel, DirectTitle, DirectSubtitle, NoInterface,
     PanelControlCount
@@ -73,7 +74,7 @@ enum VddID { VddInstall = 301, VddCancel = 302 };
 constexpr int kRowH = 56;
 constexpr int kHeaderH = 48;
 constexpr int kFooterH = 46;
-constexpr int kDefaultW = 520;
+constexpr int kDefaultW = 384;
 constexpr int kMinH = 400;
 constexpr int kMaxAutoH = 620;
 constexpr int kMaxH = 680;
@@ -137,6 +138,8 @@ void refresh();
 void render(bool forceLayout = false);
 void resetRenderCache();
 void sendDirectAction(std::string payload);
+void toggleRemoteUnlockSetting();
+void toggleLaunchAtLoginSetting();
 LRESULT CALLBACK hoverProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR, DWORD_PTR);
 
 // Theme & Direct2D rendering implemented in PanelRender.cpp
@@ -165,6 +168,7 @@ void drawCheckIcon(float cx, float cy, COLORREF color);
 void drawArrowUpRight(float cx, float cy, COLORREF color);
 void drawCheckbox(float x, float y, float size, bool checked, bool hot, bool enabled);
 void drawRotateIcon(float cx, float cy, COLORREF color);
+void drawGearIcon(float cx, float cy, float radius, COLORREF color);
 void drawUpdateArrowCircle(float cx, float cy, float r, COLORREF circleColor, COLORREF arrowColor);
 void drawUpdateProgressRing(float cx, float cy, float r, bool determinate, float progress, float spinDeg,
                             COLORREF trackColor, COLORREF arcColor);
@@ -191,5 +195,8 @@ void openVddDialog();
 void startUpdateCheck(bool manual);
 void promptAvailableUpdate();
 void startUpdateInstall();
+void toggleSettingsPopover();
+void refreshSettingsPopover();
+void closeSettingsPopover();
 
 } // namespace panel_ui

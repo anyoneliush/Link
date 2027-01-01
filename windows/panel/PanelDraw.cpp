@@ -75,6 +75,11 @@ static void drawControl(int id) {
         COLORREF edge = !enabled ? line : hot ? muted : line;
         fillRoundRect(0.0f, 0.0f, float(bw), float(bh), pxf(8.0f), fill, edge, 1.0f, 1.0f);
         drawRotateIcon(float(bw) * 0.5f, float(bh) * 0.5f, enabled ? ink : muted);
+    } else if (id == DirSettingsBtn) {
+        COLORREF fill = !enabled ? bg : pressed ? tint : hot ? btnHover : card;
+        COLORREF edge = !enabled ? line : hot ? muted : line;
+        fillRoundRect(0.0f, 0.0f, float(bw), float(bh), pxf(8.0f), fill, edge, 1.0f, 1.0f);
+        drawGearIcon(float(bw) * 0.5f, float(bh) * 0.5f, pxf(8.0f), enabled ? ink : muted);
     } else if (id == StatusLabel) {
         auto text = controls[StatusLabel].text;
         float tw = measureTextWidth(text, fmtSemiBold.Get());
@@ -413,7 +418,7 @@ void paint() {
                                             pxf(82 + cardH)-scrollY), D2D1_ANTIALIAS_MODE_ALIASED);
         for (int id : {DirectTitle, DirToggle,
                        DirectSubtitle, DirCopyAiBtn, DirPortPill, DirAddrCombo, NoInterface, DirCopyBtn, DirResetBtn,
-                       DirQrBtn})
+                       DirSettingsBtn, DirQrBtn})
             drawControl(id);
         rt->PopAxisAlignedClip();
         rt->SetTransform(D2D1::Matrix3x2F::Identity());

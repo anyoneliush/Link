@@ -168,6 +168,11 @@ void layout() {
     putScrollable(NoInterface, 36, cardTop + 92 + dirErrShift, std::min(260, width - 160), 20);
     putScrollable(DirCopyBtn, 36, cardTop + 127 + dirErrShift, 116, 30);
     putScrollable(DirResetBtn, 160, cardTop + 127 + dirErrShift, 34, 30);
+    if (model.directEnabled) {
+        putScrollable(DirSettingsBtn, 202, cardTop + 127 + dirErrShift, 34, 30);
+    } else {
+        putScrollable(DirSettingsBtn, width - 36 - 38 - 8 - 34, cardTop + 14, 34, 30);
+    }
     putScrollable(DirQrBtn, width - 36 - 88, cardTop + 78 + dirErrShift, 88, 88);
 
     // Fixed footer: measure checkbox widths dynamically for right alignment.
@@ -187,7 +192,7 @@ void layout() {
     put(RemoteUnlock, unlockX, height - 35, unlockW, 24);
     put(Login, loginX, height - 35, loginW, 24);
 
-    for (int id : {RemoteUnlock, DirPortPill, DirResetBtn, FooterVersion}) {
+    for (int id : {RemoteUnlock, DirPortPill, DirResetBtn, DirSettingsBtn, FooterVersion}) {
         TOOLINFOW tool{sizeof tool};
         tool.hwnd = window;
         tool.uId = id;
@@ -257,6 +262,8 @@ void render(bool forceLayout) {
         updateTooltipText(RemoteUnlock, T(tv::i18n::Key::RemoteUnlockTooltip));
         updateTooltipText(DirPortPill, T(tv::i18n::Key::DirectPortTooltip));
         updateTooltipText(DirResetBtn, T(tv::i18n::Key::DirectRotateTooltip));
+        set(DirSettingsBtn, T(tv::i18n::Key::SettingsButton));
+        updateTooltipText(DirSettingsBtn, T(tv::i18n::Key::SettingsButton));
         needLayout = true;
     }
 
@@ -306,7 +313,10 @@ void render(bool forceLayout) {
     showIfChanged(NoInterface, showExpanded && model.directAddresses.empty());
     showIfChanged(DirCopyBtn, showExpanded);
     showIfChanged(DirResetBtn, showExpanded);
+    showIfChanged(DirSettingsBtn, true);
     showIfChanged(DirQrBtn, showExpanded && directQr.has_value());
+    showIfChanged(Login, false);
+    showIfChanged(RemoteUnlock, false);
 
     enableIfChanged(DirToggle, model.reachable);
     enableIfChanged(DirCopyAiBtn, hasDirectErr);
@@ -390,6 +400,7 @@ void render(bool forceLayout) {
     startCardAnimation();
     if (needLayout)
         layout();
+    refreshSettingsPopover();
 }
 
 void apply(Snapshot next) {

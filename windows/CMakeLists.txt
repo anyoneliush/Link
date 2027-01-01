@@ -186,6 +186,7 @@ add_executable(Link WIN32
   panel/Panel.cpp
   panel/PanelMessages.cpp
   panel/PanelLayout.cpp
+  panel/PanelSettings.cpp
   panel/PanelDraw.cpp
   panel/PanelActions.cpp
   panel/PanelRender.cpp

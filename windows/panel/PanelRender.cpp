@@ -450,6 +450,23 @@ void drawRotateIcon(float cx, float cy, COLORREF color) {
     theme.drawingTarget()->DrawLine(endPt, wing2, br.Get(), sw, st.Get());
 }
 
+void drawGearIcon(float cx, float cy, float radius, COLORREF color) {
+    auto br = makeBrush(color);
+    auto st = roundStroke();
+    const float sw = std::max(1.25f, radius * 0.24f);
+    constexpr float kPi = 3.14159265f;
+    for (int i = 0; i < 8; ++i) {
+        const float a = float(i) * kPi / 4.0f;
+        const D2D1_POINT_2F p0 = D2D1::Point2F(cx + std::cos(a) * radius * 0.68f, cy + std::sin(a) * radius * 0.68f);
+        const D2D1_POINT_2F p1 = D2D1::Point2F(cx + std::cos(a) * radius, cy + std::sin(a) * radius);
+        theme.drawingTarget()->DrawLine(p0, p1, br.Get(), sw, st.Get());
+    }
+    theme.drawingTarget()->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius * 0.56f, radius * 0.56f),
+                                       br.Get(), sw);
+    theme.drawingTarget()->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius * 0.20f, radius * 0.20f),
+                                       br.Get(), sw * 0.85f);
+}
+
 void drawUpdateArrowCircle(float cx, float cy, float r, COLORREF circleColor, COLORREF arrowColor) {
     auto cbr = makeBrush(circleColor);
     theme.drawingTarget()->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), cbr.Get());

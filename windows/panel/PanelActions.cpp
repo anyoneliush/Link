@@ -183,37 +183,50 @@ void sendDirectAction(std::string payload) {
     }).detach();
 }
 
+void toggleRemoteUnlockSetting() {
+    if (serviceBusy) return;
+    bool enable = !model.remoteUnlock;
+    serviceBusy = true;
+    render();
+    HWND owner = window;
+    std::thread([owner, enable] {
+        wchar_t selfPath[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
+        auto hostExe = tv::fs::join(tv::fs::parentPath(selfPath), L"Link.exe");
+        SHELLEXECUTEINFOW sei{sizeof sei};
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+        sei.hwnd = owner;
+        sei.lpVerb = L"runas";
+        sei.lpFile = hostExe.c_str();
+        sei.lpParameters = enable ? L"--install-service" : L"--uninstall-service";
+        sei.nShow = SW_HIDE;
+        DWORD err = 0;
+        if (!ShellExecuteExW(&sei)) {
+            err = GetLastError();
+        } else if (sei.hProcess) {
+            WaitForSingleObject(sei.hProcess, 15000);
+            DWORD code = 1;
+            if (GetExitCodeProcess(sei.hProcess, &code) && code != 0)
+                err = code;
+            CloseHandle(sei.hProcess);
+        }
+        PostMessageW(owner, serviceDone, enable ? 1 : 0, LPARAM(err));
+    }).detach();
+}
+
+void toggleLaunchAtLoginSetting() {
+    if (!model.reachable || settingsBusy) return;
+    pending = !model.login;
+    settingsBusy = true;
+    render();
+    refresh();
+}
+
 void activate(int id) {
     if (!id || !controls[id].visible || !controls[id].enabled) return;
     switch (id) {
     case RemoteUnlock: {
-        bool enable = !model.remoteUnlock;
-        serviceBusy = true;
-        render();
-        HWND owner = window;
-        std::thread([owner, enable] {
-            wchar_t selfPath[MAX_PATH]{};
-            GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
-            auto hostExe = tv::fs::join(tv::fs::parentPath(selfPath), L"Link.exe");
-            SHELLEXECUTEINFOW sei{sizeof sei};
-            sei.fMask = SEE_MASK_NOCLOSEPROCESS;
-            sei.hwnd = owner;
-            sei.lpVerb = L"runas";
-            sei.lpFile = hostExe.c_str();
-            sei.lpParameters = enable ? L"--install-service" : L"--uninstall-service";
-            sei.nShow = SW_HIDE;
-            DWORD err = 0;
-            if (!ShellExecuteExW(&sei)) {
-                err = GetLastError();
-            } else if (sei.hProcess) {
-                WaitForSingleObject(sei.hProcess, 15000);
-                DWORD code = 1;
-                if (GetExitCodeProcess(sei.hProcess, &code) && code != 0)
-                    err = code;
-                CloseHandle(sei.hProcess);
-            }
-            PostMessageW(owner, serviceDone, enable ? 1 : 0, LPARAM(err));
-        }).detach();
+        toggleRemoteUnlockSetting();
         return;
     }
     case WinMinBtn: {
@@ -281,11 +294,12 @@ void activate(int id) {
         sendDirectAction(doc.dump());
         return;
     }
+    case DirSettingsBtn: {
+        toggleSettingsPopover();
+        return;
+    }
     case Login: {
-        pending = !model.login;
-        settingsBusy = true;
-        render();
-        refresh();
+        toggleLaunchAtLoginSetting();
         return;
     }
     }

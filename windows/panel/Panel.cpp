@@ -28,14 +28,15 @@ bool busy = false, settingsBusy = false, serviceBusy = false;
 int width = 520, height = 434;
 
 static std::vector<int> focusOrder() {
-    std::vector<int> order{WinMinBtn, WinCloseBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
+    std::vector<int> order{WinMinBtn, WinCloseBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn,
+                           DirResetBtn, DirSettingsBtn};
     order.insert(order.end(), {FooterVersion, RemoteUnlock, Login});
     return order;
 }
 
 static int hitControl(POINT pt) {
     for (int id : {WinMinBtn, WinCloseBtn, DirToggle, DirPortPill, DirAddrCombo, DirCopyBtn, DirResetBtn,
-                   DirCopyAiBtn, FooterVersion, RemoteUnlock, Login}) {
+                   DirCopyAiBtn, DirSettingsBtn, FooterVersion, RemoteUnlock, Login}) {
         const auto &c = controls[id];
         if (!c.visible || !c.enabled || !PtInRect(&c.rect, pt)) continue;
         if (c.scrollable && (pt.y < px(kHeaderH) || pt.y >= px(height - kFooterH))) continue;
@@ -59,7 +60,7 @@ static LRESULT onCreate(HWND w) {
     DwmExtendFrameIntoClientArea(w, &margins);
     tooltipHwnd = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP,
                                   0, 0, 0, 0, w, nullptr, GetModuleHandleW(nullptr), nullptr);
-    for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirResetBtn), int(FooterVersion)}) {
+    for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirResetBtn), int(DirSettingsBtn), int(FooterVersion)}) {
         if (id == FooterVersion && tv::updater::kTemporarilyDisabled) continue;
         TOOLINFOW tool{sizeof tool};
         tool.uFlags = TTF_SUBCLASS;
@@ -302,6 +303,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case WM_TIMER:
         return handlePanelTimer(w, a);
     case WM_DESTROY:
+        closeSettingsPopover();
         RemovePropW(w, L"TailRemote.ApiPort");
         for (UINT_PTR tid : {1u, 4u, 5u, 6u, 7u, 8u, 13u})
             KillTimer(w, tid);
