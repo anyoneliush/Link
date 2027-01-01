@@ -72,6 +72,9 @@ enum QRCodeImage {
         outline.closeSubpath()
         cgCtx.addPath(outline)
         cgCtx.clip()
+        // Clear whole modules that would otherwise be sliced by the rounded
+        // bottom-right clip, leaving a clean white corner instead of cut fragments.
+        let blankCorner = CGRect(x: canvasSize - cornerRadius, y: 0, width: cornerRadius, height: cornerRadius)
         let fg = CGColor(srgbRed: 0.11, green: 0.11, blue: 0.13, alpha: 1.0)
         cgCtx.setFillColor(fg)
         cgCtx.setStrokeColor(fg)
@@ -97,6 +100,7 @@ enum QRCodeImage {
                         width: m + overlap,
                         height: m + overlap
                     )
+                    if rect.intersects(blankCorner) { continue }
                     cgCtx.fill(rect)
                 }
             }

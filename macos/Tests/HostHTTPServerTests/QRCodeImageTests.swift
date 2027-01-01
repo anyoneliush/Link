@@ -36,7 +36,13 @@ final class QRCodeImageTests: XCTestCase {
             "http://192.168.211.30:7777/?token=SZA3JA",
             "http://10.10.10.7:7444/?token=XK6MQ7",
             "http://172.20.10.2:3333/?token=ABC123",
+            "http://1.1.1.1:1024/?token=ABCDEF",
             "http://255.255.255.255:65535/?token=ABCDEF",
+            "http://192.168.211.30:7777/?token=000000",
+            "http://192.168.211.30:7777/?token=ZZZZZZ",
+            "http://192.168.211.30:7777/?token=A0B1C2",
+            "http://10.0.0.7:7777/?token=9PQRST",
+            "http://172.20.10.2:3333/?token=7KJ4H2",
         ]
         for url in urls {
             let image = try XCTUnwrap(QRCodeImage.make(from: url), "QR generation failed for \(url)")
