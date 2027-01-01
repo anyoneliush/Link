@@ -152,6 +152,7 @@ add_library(host STATIC
   host/cli/Cli.cpp
   host/cli/CliStatus.cpp
   host/cli/CliService.cpp
+  host/input/Stylus.cpp
   host/transfer/Transfer.cpp
   host/transfer/TransferClipboard.cpp
   host/transfer/TransferClipboardBridge.cpp
@@ -291,7 +292,7 @@ if(TAILREMOTE_BUILD_TESTS)
   target_link_libraries(test_direct_network PRIVATE host)
   add_test(NAME test_direct_network COMMAND test_direct_network)
 
-  add_executable(test_input tests/test_input.cpp host/rtc/Input.cpp $<TARGET_OBJECTS:noeh_stubs>)
+  add_executable(test_input tests/test_input.cpp host/rtc/Input.cpp host/input/Stylus.cpp $<TARGET_OBJECTS:noeh_stubs>)
   target_include_directories(test_input PRIVATE host)
   target_compile_definitions(test_input PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
   if(MSVC)
@@ -301,7 +302,7 @@ if(TAILREMOTE_BUILD_TESTS)
   target_link_libraries(test_input PRIVATE user32)
   add_test(NAME test_input COMMAND test_input)
 
-  add_executable(test_wheel tests/test_wheel.cpp host/rtc/Input.cpp $<TARGET_OBJECTS:noeh_stubs>)
+  add_executable(test_wheel tests/test_wheel.cpp host/rtc/Input.cpp host/input/Stylus.cpp $<TARGET_OBJECTS:noeh_stubs>)
   target_include_directories(test_wheel PRIVATE host)
   target_compile_definitions(test_wheel PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
   if(MSVC)

@@ -49,6 +49,16 @@ void set(int id, const std::wstring &s) {
     }
 }
 
+std::wstring getText(HWND h) {
+    int len = GetWindowTextLengthW(h);
+    if (len <= 0)
+        return {};
+    std::wstring s(len + 1, L'\0');
+    GetWindowTextW(h, s.data(), len + 1);
+    s.resize(wcslen(s.c_str()));
+    return s;
+}
+
 float desiredCardHeight() {
     if (model.directEnabled)
         return model.directError.empty() ? 182.0f : 224.0f;

@@ -92,15 +92,21 @@ public:
 };
 
 template <typename T>
-inline SehCallResult sehQueryInterface(IUnknown* src, SehComPtr<T>& out) noexcept {
+inline SehCallResult sehQueryInterfaceWithIid(IUnknown* src, SehComPtr<T>& out,
+                                                REFIID iid) noexcept {
     out.reset();
     if (!src) return {E_POINTER, 0, false};
     T* raw = nullptr;
     const SehCallResult res = sehInvokeHr([&] {
-        return src->QueryInterface(__uuidof(T), reinterpret_cast<void**>(&raw));
+        return src->QueryInterface(iid, reinterpret_cast<void**>(&raw));
     });
     out.attach(raw);
     return res;
+}
+
+template <typename T>
+inline SehCallResult sehQueryInterface(IUnknown* src, SehComPtr<T>& out) noexcept {
+    return sehQueryInterfaceWithIid(src, out, __uuidof(T));
 }
 
 class GraphicsCapture {
@@ -111,6 +117,9 @@ class GraphicsCapture {
     using ICaptureSession = ABI::Windows::Graphics::Capture::IGraphicsCaptureSession;
     using ICaptureSession2 = ABI::Windows::Graphics::Capture::IGraphicsCaptureSession2;
     using ICaptureSession3 = ABI::Windows::Graphics::Capture::IGraphicsCaptureSession3;
+    static constexpr GUID kCaptureSession5Iid{
+        0x67c0ea62, 0x1f85, 0x5061,
+        {0x92, 0x5a, 0x23, 0x9b, 0xe0, 0xac, 0x09, 0xcb}};
     struct __declspec(uuid("67C0EA62-1F85-5061-925A-239BE0AC09CB")) ICaptureSession5 : public IInspectable {
         virtual HRESULT STDMETHODCALLTYPE get_MinUpdateInterval(ABI::Windows::Foundation::TimeSpan* value) = 0;
         virtual HRESULT STDMETHODCALLTYPE put_MinUpdateInterval(ABI::Windows::Foundation::TimeSpan value) = 0;
@@ -319,7 +328,7 @@ class GraphicsCapture {
         if (FAILED(hr) || !session_) return fail("WGC CreateCaptureSession", FAILED(hr) ? hr : E_FAIL);
 
         SehComPtr<ICaptureSession5> session5;
-        seh = sehQueryInterface(session_.Get(), session5);
+        seh = sehQueryInterfaceWithIid(session_.Get(), session5, kCaptureSession5Iid);
         if (seh.caught) return failSeh("WGC ICaptureSession5", seh);
         if (SUCCEEDED(seh.hr) && session5) {
             sehInvokeHr([&] {

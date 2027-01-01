@@ -1,4 +1,7 @@
 #include "Encoder.h"
+#if defined(__MINGW32__)
+#include <icodecapi.h>
+#endif
 #include <codecapi.h>
 #include <d3d10.h>
 #include <d3d11.h>
