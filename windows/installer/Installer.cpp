@@ -2,6 +2,7 @@
 #include "InstallerInternal.h"
 #include "SetupError.h"
 #include "updater/Updater.h"
+#include "WicCompat.h"
 #include "WinFs.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -247,7 +248,7 @@ ComPtr<ID2D1Bitmap> loadBrandBitmap(UINT targetPx) {
         return {};
     ComPtr<IWICBitmapScaler> scaler;
     if (FAILED(factory->CreateBitmapScaler(&scaler)) ||
-        FAILED(scaler->Initialize(converter.Get(), targetPx, targetPx, WICBitmapInterpolationModeHighQualityCubic)))
+        FAILED(scaler->Initialize(converter.Get(), targetPx, targetPx, tv::kWicBitmapHighQualityCubic)))
         return {};
     ComPtr<ID2D1Bitmap> bmp;
     auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
