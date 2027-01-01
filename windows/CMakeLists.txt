@@ -9,12 +9,12 @@ endif()
 project(LinkWindows VERSION ${TV_NUMERIC_VERSION} LANGUAGES C CXX RC)
 
 if(MINGW)
-  # Cross-compilation builds must be self-contained: no libgcc/libstdc++ DLLs.
+  # Cross-compilation builds must be self-contained: no GCC/winpthread runtime DLLs.
   add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-fno-stack-protector>
     $<$<COMPILE_LANGUAGE:CXX>:-fno-stack-protector>
   )
-  add_link_options(-static-libgcc -static-libstdc++)
+  add_link_options(-static)
 endif()
 
 function(tv_add_version_rc target desc internal orig)
