@@ -4,6 +4,8 @@ Install via the single-file `Link-<version>-windows-x64-setup.exe` installer (or
 
 Self-update is temporarily disabled in this fork: the upstream update manifest still advertises the original TailRemote app. Background checks, `lk update`, the update API, and the panel/tray update controls are all blocked until Link has its own feed.
 
+The Direct Network card has a gear button that opens a native Win32 settings popover with Basics (port and access token), System (Remote unlock and Launch at login), and Network (listening interfaces) tabs. The Windows host does not have a persistent Direct password or per-interface port/disable settings yet, so its Network tab is read-only and shows the global port plus each interface's status.
+
 ## Command-line build
 
 Use PowerShell, CMake 3.24+, Visual Studio 2022 C++ Build Tools with the target architecture and a recent Windows 10/11 SDK. The IDE is optional. The build script verifies downloaded SDKs and headers and writes intermediate files under `LocalAppData/LinkBuild`.

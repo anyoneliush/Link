@@ -451,20 +451,41 @@ void drawRotateIcon(float cx, float cy, COLORREF color) {
 }
 
 void drawGearIcon(float cx, float cy, float radius, COLORREF color) {
+    if (!theme.d2dFactory)
+        return;
     auto br = makeBrush(color);
     auto st = roundStroke();
-    const float sw = std::max(1.25f, radius * 0.24f);
-    constexpr float kPi = 3.14159265f;
-    for (int i = 0; i < 8; ++i) {
-        const float a = float(i) * kPi / 4.0f;
-        const D2D1_POINT_2F p0 = D2D1::Point2F(cx + std::cos(a) * radius * 0.68f, cy + std::sin(a) * radius * 0.68f);
-        const D2D1_POINT_2F p1 = D2D1::Point2F(cx + std::cos(a) * radius, cy + std::sin(a) * radius);
-        theme.drawingTarget()->DrawLine(p0, p1, br.Get(), sw, st.Get());
+    constexpr int kTeeth = 8;
+    constexpr float kPitch = 6.28318530718f / kTeeth;
+    constexpr float kStart = -1.57079632679f;
+    const float rRoot = radius * 0.68f;
+    const float rTip = radius * 0.98f;
+    const float rootHalf = kPitch * 0.30f;
+    const float tipHalf = kPitch * 0.14f;
+    auto pt = [&](float angle, float r) {
+        return D2D1::Point2F(cx + std::cos(angle) * r, cy + std::sin(angle) * r);
+    };
+    ComPtr<ID2D1PathGeometry> geom;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (FAILED(theme.d2dFactory->CreatePathGeometry(&geom)) || FAILED(geom->Open(&sink)))
+        return;
+    sink->BeginFigure(pt(kStart - rootHalf, rRoot), D2D1_FIGURE_BEGIN_HOLLOW);
+    for (int i = 0; i < kTeeth; ++i) {
+        const float a = kStart + float(i) * kPitch;
+        if (i > 0)
+            sink->AddLine(pt(a - rootHalf, rRoot));
+        sink->AddLine(pt(a - tipHalf, rTip));
+        sink->AddLine(pt(a + tipHalf, rTip));
+        sink->AddLine(pt(a + rootHalf, rRoot));
     }
-    theme.drawingTarget()->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius * 0.56f, radius * 0.56f),
-                                       br.Get(), sw);
-    theme.drawingTarget()->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius * 0.20f, radius * 0.20f),
-                                       br.Get(), sw * 0.85f);
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    if (SUCCEEDED(sink->Close())) {
+        sink.Reset();
+        const float sw = std::max(1.2f, radius * 0.19f);
+        theme.drawingTarget()->DrawGeometry(geom.Get(), br.Get(), sw, st.Get());
+        theme.drawingTarget()->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius * 0.30f, radius * 0.30f),
+                                           br.Get(), sw * 0.9f);
+    }
 }
 
 void drawUpdateArrowCircle(float cx, float cy, float r, COLORREF circleColor, COLORREF arrowColor) {

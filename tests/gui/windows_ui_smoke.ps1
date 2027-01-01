@@ -675,26 +675,24 @@ try {
 
     $snap = Wait-Until -Label 'UIA controls ready' -TimeoutMs 5000 -Condition {
         $s = $uia.Snapshot($hwnd)
-        if ($s.ContainsKey('Login') -and $s['Login'].Enabled -and
-            $s.ContainsKey('DirToggle') -and $s.ContainsKey('DirPortPill')) {
+        if ($s.ContainsKey('DirToggle') -and $s.ContainsKey('DirPortPill') -and
+            $s.ContainsKey('DirSettingsBtn') -and $s['DirSettingsBtn'].Enabled) {
             return $s
         }
         return $null
     }
 
-    if ($snap['Login'].ToggleState -ne 0) {
-        throw "Expected initial Login ToggleState=0, got $($snap['Login'].ToggleState)"
-    }
-    if (-not $uia.Toggle($hwnd, 'Login')) { throw "UIA Toggle(Login) failed" }
-    Wait-Until -Label 'Login toggle ON' -TimeoutMs 4000 -Condition {
-        $s = $uia.Snapshot($hwnd)
-        return $server.LaunchAtLogin -and $s.ContainsKey('Login') -and $s['Login'].Enabled -and $s['Login'].ToggleState -eq 1
+    # The footer Login and Remote unlock controls moved into the settings popup.
+    # The popup has no UIA controls yet, so cover its open/close path here.
+    if (-not $uia.Invoke($hwnd, 'DirSettingsBtn')) { throw "UIA Invoke(DirSettingsBtn) failed" }
+    Wait-Until -Label 'Settings popup opens' -TimeoutMs 2000 -Condition {
+        return ([WinGuiHarness]::FindWindowForPid($proc.Id, 'TailRemote.SettingsPopover') -ne [IntPtr]::Zero)
     } | Out-Null
-
-    if (-not $uia.Toggle($hwnd, 'Login')) { throw "UIA Toggle(Login) OFF failed" }
-    Wait-Until -Label 'Login toggle OFF' -TimeoutMs 4000 -Condition {
-        $s = $uia.Snapshot($hwnd)
-        return (-not $server.LaunchAtLogin) -and $s.ContainsKey('Login') -and $s['Login'].Enabled -and $s['Login'].ToggleState -eq 0
+    $settingsHwnd = [WinGuiHarness]::FindWindowForPid($proc.Id, 'TailRemote.SettingsPopover')
+    if ($settingsHwnd -eq [IntPtr]::Zero) { throw "Settings popup window missing" }
+    [void][WinGuiHarness]::PostMessageW($settingsHwnd, [WinGuiHarness]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
+    Wait-Until -Label 'Settings popup closes' -TimeoutMs 2000 -Condition {
+        return ([WinGuiHarness]::FindWindowForPid($proc.Id, 'TailRemote.SettingsPopover') -eq [IntPtr]::Zero)
     } | Out-Null
 
     if (-not $uia.Toggle($hwnd, 'DirToggle')) { throw "UIA Toggle(DirToggle) failed" }
@@ -797,7 +795,7 @@ try {
     for ($r = 0; $r -lt 3; $r++) {
         $activeSession = Start-IsolatedPanel -Port $server.Port
         Wait-Until -Label "Reopen cycle $r UIA ready" -TimeoutMs 4000 -Condition {
-            return $uia.Snapshot($activeSession.Hwnd).ContainsKey('Login')
+            return $uia.Snapshot($activeSession.Hwnd).ContainsKey('DirSettingsBtn')
         } | Out-Null
         Close-IsolatedPanel -Session $activeSession
         $activeSession = $null
@@ -820,7 +818,7 @@ try {
 
     $activeSession = Start-IsolatedPanel -Port $server.Port
     Wait-Until -Label 'L2 initial UIA ready' -TimeoutMs 4000 -Condition {
-        return $uia.Snapshot($activeSession.Hwnd).ContainsKey('Login')
+        return $uia.Snapshot($activeSession.Hwnd).ContainsKey('DirSettingsBtn')
     } | Out-Null
 
     $fuzzGdiStart = [WinGuiHarness]::GetGuiResources($activeSession.Proc.Handle, [WinGuiHarness]::GR_GDIOBJECTS)
@@ -828,7 +826,7 @@ try {
     $dpis = @(96, 120, 144, 192)
     $reopenCount = 0
     $seenActions = [System.Collections.Generic.HashSet[int]]::new()
-    $safeClickTargets = @('Login', 'DirToggle', 'DirResetBtn', 'DirCopyAiBtn')
+    $safeClickTargets = @('DirToggle', 'DirResetBtn', 'DirCopyAiBtn')
 
     for ($i = 1; $i -le $FuzzActions; $i++) {
         $proc = $activeSession.Proc
@@ -855,7 +853,7 @@ try {
                 [void][WinGuiHarness]::PostMessageW($hwnd, [WinGuiHarness]::WM_KEYDOWN, [IntPtr][WinGuiHarness]::VK_F5, [IntPtr]::Zero)
             }
             4 {
-                [void]$uia.Toggle($hwnd, 'Login')
+                [void]$uia.Toggle($hwnd, 'DirToggle')
             }
             5 {
                 [void]$uia.Toggle($hwnd, 'DirToggle')
@@ -907,7 +905,7 @@ try {
             Close-IsolatedPanel -Session $activeSession
             $activeSession = Start-IsolatedPanel -Port $server.Port
             Wait-Until -Label "L2 reopen $i UIA ready" -TimeoutMs 4000 -Condition {
-                return $uia.Snapshot($activeSession.Hwnd).ContainsKey('Login')
+                return $uia.Snapshot($activeSession.Hwnd).ContainsKey('DirSettingsBtn')
             } | Out-Null
             $fuzzGdiStart = [WinGuiHarness]::GetGuiResources($activeSession.Proc.Handle, [WinGuiHarness]::GR_GDIOBJECTS)
             $fuzzUserStart = [WinGuiHarness]::GetGuiResources($activeSession.Proc.Handle, [WinGuiHarness]::GR_USEROBJECTS)
