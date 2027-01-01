@@ -151,13 +151,7 @@ enum LinkCLI {
 
         let appURL = resolveAppBundleURL()
         do {
-            let process = Process()
-            process.executableURL = appURL.appendingPathComponent("Contents/MacOS/Link")
-            process.arguments = ["--headless"]
-            process.standardInput = FileHandle.nullDevice
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            try process.run()
+            _ = try runOpen(["-g", "-a", appURL.path, "--args", "--headless"])
         } catch {
             return fail("Could not launch Link: " + error.localizedDescription)
         }
