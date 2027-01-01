@@ -80,7 +80,8 @@ if marker in text and "IReference<BYTE >" in text:
     print("Patched duplicate IReference<boolean> specialization in cached header copy.")
 else:
     print("MinGW WinRT headers do not need the IReference<boolean> workaround.")
-dst.write_text(text)
+if not dst.exists() or dst.read_text() != text:
+    dst.write_text(text)
 PY
 
 echo "Configuring Windows x64 build ($VERSION)..."

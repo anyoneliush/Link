@@ -63,7 +63,22 @@ if ! "$PYTHON" -c 'import zopfli' >/dev/null 2>&1; then
 fi
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/link-win-package.XXXXXX")"
-trap 'rm -rf "$STAGE"' EXIT
+ZIP_NAME="Link-$VERSION-windows-x64.zip"
+SETUP_NAME="Link-$VERSION-windows-x64-setup.exe"
+ZIP_PATH="$OUTPUT_DIR/$ZIP_NAME"
+SETUP_PATH="$OUTPUT_DIR/$SETUP_NAME"
+TMP_ZIP="$OUTPUT_DIR/.$ZIP_NAME.tmp.$$"
+TMP_SETUP="$OUTPUT_DIR/.$SETUP_NAME.tmp.$$"
+TMP_SHA="$OUTPUT_DIR/.SHA256SUMS.txt.tmp.$$"
+cleanup() {
+    rm -rf "$STAGE"
+    rm -f "$TMP_ZIP" "$TMP_SETUP" "$TMP_SHA"
+}
+trap cleanup EXIT
+OUT_STAGE="$STAGE/out"
+mkdir -p "$OUT_STAGE"
+STAGE_ZIP="$OUT_STAGE/$ZIP_NAME"
+STAGE_SETUP="$OUT_STAGE/$SETUP_NAME"
 BUNDLE="$STAGE/Link"
 mkdir -p "$BUNDLE"
 cp "$BUILD_DIR/Link.exe" "$BUILD_DIR/lk.exe" "$BUNDLE/"
@@ -75,12 +90,8 @@ for doc in LICENSE THIRD_PARTY_LICENSES.md; do
     fi
 done
 
-ZIP_PATH="$OUTPUT_DIR/Link-$VERSION-windows-x64.zip"
-SETUP_PATH="$OUTPUT_DIR/Link-$VERSION-windows-x64-setup.exe"
-rm -f "$ZIP_PATH" "$SETUP_PATH" "$OUTPUT_DIR/SHA256SUMS.txt"
-
 echo "Creating portable ZIP and TRL2 installer payload..."
-"$PYTHON" "$ROOT/windows/package_payload.py" zip "$BUNDLE" "$ZIP_PATH"
+"$PYTHON" "$ROOT/windows/package_payload.py" zip "$BUNDLE" "$STAGE_ZIP"
 "$PYTHON" "$ROOT/windows/package_payload.py" payload "$BUNDLE" "$STAGE/payload.trl2"
 printf '201 RCDATA "%s"\n' "$STAGE/payload.trl2" > "$STAGE/payload.rc"
 
@@ -101,9 +112,9 @@ if payload not in exe:
 print(f"Verified embedded TRL2 payload: {len(payload)} bytes")
 PY
 
-cp "$BUILD_DIR/LinkSetup.exe" "$SETUP_PATH"
+cp "$BUILD_DIR/LinkSetup.exe" "$STAGE_SETUP"
 
-"$PYTHON" - "$ZIP_PATH" <<'PY'
+"$PYTHON" - "$STAGE_ZIP" <<'PY'
 import sys
 import zipfile
 
@@ -125,7 +136,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 print(f"Verified portable ZIP: {len(names)} files")
 PY
 
-"$PYTHON" - "$ZIP_PATH" "$SETUP_PATH" <<'PY'
+"$PYTHON" - "$STAGE_ZIP" "$STAGE_SETUP" <<'PY'
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -136,6 +147,13 @@ sums = paths[0].parent / "SHA256SUMS.txt"
 sums.write_text("\n".join(lines) + "\n")
 print("\n".join(lines))
 PY
+
+cp -f "$STAGE_ZIP" "$TMP_ZIP"
+mv -f "$TMP_ZIP" "$ZIP_PATH"
+cp -f "$STAGE_SETUP" "$TMP_SETUP"
+mv -f "$TMP_SETUP" "$SETUP_PATH"
+cp -f "$OUT_STAGE/SHA256SUMS.txt" "$TMP_SHA"
+mv -f "$TMP_SHA" "$OUTPUT_DIR/SHA256SUMS.txt"
 
 echo "Release artifacts in $OUTPUT_DIR:"
 ls -lh "$ZIP_PATH" "$SETUP_PATH" "$OUTPUT_DIR/SHA256SUMS.txt"
