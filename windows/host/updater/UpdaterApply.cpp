@@ -4,6 +4,7 @@
 #include "HttpClient.h"
 #include "I18n.h"
 #include "ProtectedFs.h"
+#include "ServiceNames.h"
 #include "WinFs.h"
 #include <windows.h>
 #include <bcrypt.h>
@@ -171,7 +172,7 @@ void waitForTargetDirProcesses(const std::wstring& targetDir, DWORD timeoutMs) {
 bool stopTailRemoteServiceIfRunning() {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm) return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_STOP | SERVICE_QUERY_STATUS);
+    SC_HANDLE svc = OpenServiceW(scm, tv::kServiceName, SERVICE_STOP | SERVICE_QUERY_STATUS);
     bool wasRunning = false;
     if (svc) {
         SERVICE_STATUS_PROCESS ssp{};
@@ -197,7 +198,7 @@ bool stopTailRemoteServiceIfRunning() {
 void startTailRemoteService() {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm) return;
-    SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_START);
+    SC_HANDLE svc = OpenServiceW(scm, tv::kServiceName, SERVICE_START);
     if (svc) {
         StartServiceW(svc, 0, nullptr);
         CloseServiceHandle(svc);

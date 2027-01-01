@@ -1,10 +1,12 @@
 #include "CliInternal.h"
 #include "Service.h"
+#include "ServiceNames.h"
 #include "HostInfo.h"
 #include "WinFs.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <cstdio>
+#include <string>
 
 namespace tv::cli {
 namespace {
@@ -48,9 +50,14 @@ void ensureTrayRunning() {
 bool stopWindowsServiceIfRunning(bool& attempted, std::string& errOut) {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm) return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_QUERY_STATUS | SERVICE_STOP);
+    const wchar_t* serviceName = tv::kServiceName;
+    SC_HANDLE svc = OpenServiceW(scm, serviceName, SERVICE_QUERY_STATUS | SERVICE_STOP);
+    if (!svc && GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST) {
+        serviceName = tv::kLegacyServiceName;
+        svc = OpenServiceW(scm, serviceName, SERVICE_QUERY_STATUS | SERVICE_STOP);
+    }
     bool canStop = (svc != nullptr);
-    if (!svc) svc = OpenServiceW(scm, L"TailRemote", SERVICE_QUERY_STATUS);
+    if (!svc) svc = OpenServiceW(scm, serviceName, SERVICE_QUERY_STATUS);
     if (!svc) {
         CloseServiceHandle(scm);
         return false;
@@ -75,11 +82,13 @@ bool stopWindowsServiceIfRunning(bool& attempted, std::string& errOut) {
         wchar_t sysDir[MAX_PATH]{};
         GetSystemDirectoryW(sysDir, ARRAYSIZE(sysDir));
         auto scExe = fs::join(sysDir, L"sc.exe");
+        std::wstring scArgs = L"stop ";
+        scArgs += serviceName;
         SHELLEXECUTEINFOW sei{sizeof(sei)};
         sei.fMask = SEE_MASK_NOCLOSEPROCESS;
         sei.lpVerb = L"runas";
         sei.lpFile = scExe.c_str();
-        sei.lpParameters = L"stop TailRemote";
+        sei.lpParameters = scArgs.c_str();
         sei.nShow = SW_HIDE;
         if (ShellExecuteExW(&sei)) {
             if (sei.hProcess) {

@@ -1,6 +1,7 @@
 #pragma once
 #include "HttpClient.h"
 #include "I18n.h"
+#include "ServiceNames.h"
 #include "SettingsStore.h"
 #include <windows.h>
 #include "Json.h"
@@ -64,14 +65,16 @@ inline bool serviceInstalled() {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm)
         return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_QUERY_STATUS);
     bool ok = false;
-    if (svc) {
+    for (const wchar_t *serviceName : {tv::kServiceName, tv::kLegacyServiceName}) {
+        SC_HANDLE svc = OpenServiceW(scm, serviceName, SERVICE_QUERY_STATUS);
+        if (!svc) continue;
         SERVICE_STATUS_PROCESS ssp{};
         DWORD needed = 0;
         ok = QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp),
                                   &needed) != FALSE;
         CloseServiceHandle(svc);
+        if (ok) break;
     }
     CloseServiceHandle(scm);
     return ok;

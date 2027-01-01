@@ -2,6 +2,7 @@
 #include "Firewall.h"
 #include "I18n.h"
 #include "ProtectedFs.h"
+#include "ServiceNames.h"
 #include "SetupError.h"
 #include "SmallContainers.h"
 #include "WinFs.h"
@@ -30,9 +31,15 @@ bool isElevated() {
 bool isServiceInstalled() {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (!scm) return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_QUERY_STATUS);
-    bool exists = svc != nullptr;
-    if (svc) CloseServiceHandle(svc);
+    bool exists = false;
+    for (const wchar_t *serviceName : {tv::kServiceName, tv::kLegacyServiceName}) {
+        SC_HANDLE svc = OpenServiceW(scm, serviceName, SERVICE_QUERY_STATUS);
+        if (svc) {
+            exists = true;
+            CloseServiceHandle(svc);
+            break;
+        }
+    }
     CloseServiceHandle(scm);
     return exists;
 }
@@ -231,20 +238,22 @@ static void stopRunningInstances() {
     if (HWND h = FindWindowW(L"TailRemoteHost", nullptr)) PostMessageW(h, WM_CLOSE, 0, 0);
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (scm) {
-        SC_HANDLE svc = OpenServiceW(scm, L"TailRemote", SERVICE_STOP | SERVICE_QUERY_STATUS);
-        if (svc) {
-            SERVICE_STATUS st{};
-            ControlService(svc, SERVICE_CONTROL_STOP, &st);
-            for (int i = 0; i < 30; ++i) {
-                Sleep(200);
-                SERVICE_STATUS_PROCESS ssp{};
-                DWORD needed = 0;
-                if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp),
-                                         &needed) &&
-                    ssp.dwCurrentState == SERVICE_STOPPED)
-                    break;
+        for (const wchar_t *serviceName : {tv::kServiceName, tv::kLegacyServiceName}) {
+            SC_HANDLE svc = OpenServiceW(scm, serviceName, SERVICE_STOP | SERVICE_QUERY_STATUS);
+            if (svc) {
+                SERVICE_STATUS st{};
+                ControlService(svc, SERVICE_CONTROL_STOP, &st);
+                for (int i = 0; i < 30; ++i) {
+                    Sleep(200);
+                    SERVICE_STATUS_PROCESS ssp{};
+                    DWORD needed = 0;
+                    if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp),
+                                             &needed) &&
+                        ssp.dwCurrentState == SERVICE_STOPPED)
+                        break;
+                }
+                CloseServiceHandle(svc);
             }
-            CloseServiceHandle(svc);
         }
         CloseServiceHandle(scm);
     }
