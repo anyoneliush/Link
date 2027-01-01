@@ -54,6 +54,9 @@ int emitStatus(const JsonDoc& statusDoc) {
     std::vector<std::string> hints;
 
     std::fprintf(stdout, "Device:   %s\n", status.str("name", "This PC").c_str());
+    if (const std::string clientId = status.str("clientId"); !clientId.empty()) {
+        std::fprintf(stdout, "Client ID: %s\n", clientId.c_str());
+    }
     if (!version.empty()) {
         if (!availableVersion.empty() && availableVersion != version) {
             std::fprintf(stdout, "Version:  %s (%s available; run `lk update`)\n",

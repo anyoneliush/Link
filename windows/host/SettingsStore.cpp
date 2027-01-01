@@ -736,4 +736,54 @@ std::string loadOrCreateDeviceId() {
     return cached;
 }
 
+bool isValidClientId(std::string_view id) {
+    if (id.size() != 8) return false;
+    for (unsigned char c : id) {
+        if (c >= 'A' && c <= 'F') c = static_cast<unsigned char>(c + ('a' - 'A'));
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    return true;
+}
+
+std::string loadOrCreateClientId() {
+    static std::mutex idMu;
+    static std::string cached;
+    std::lock_guard lock(idMu);
+    if (!cached.empty()) return cached;
+    auto normalize = [](std::string value) {
+        for (char& c : value) {
+            if (c >= 'A' && c <= 'F') c = static_cast<char>(c - 'A' + 'a');
+        }
+        return value;
+    };
+    auto readExisting = [&]() -> std::string {
+        auto doc = read();
+        if (!doc.isObject()) return {};
+        std::string value = normalize(doc.root().str("clientId"));
+        return isValidClientId(value) ? value : std::string{};
+    };
+    if (std::string existing = readExisting(); !existing.empty()) {
+        cached = std::move(existing);
+        return cached;
+    }
+    const std::string created = generateLocalKey().substr(0, 8);
+    if (!isValidClientId(created)) return {};
+    std::string resolved;
+    const bool saved = update([&](MutJsonVal root) {
+        std::string current = normalize(root.view().str("clientId"));
+        if (isValidClientId(current)) {
+            resolved = std::move(current);
+        } else {
+            root.set("clientId", created);
+            resolved = created;
+        }
+    });
+    if (!saved || !isValidClientId(resolved)) {
+        resolved = readExisting();
+        if (!isValidClientId(resolved)) return {};
+    }
+    cached = std::move(resolved);
+    return cached;
+}
+
 } // namespace tv::settings

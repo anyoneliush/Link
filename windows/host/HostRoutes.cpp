@@ -208,6 +208,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         const std::string devId = settings::loadOrCreateDeviceId();
         doc.root().set("service", "tailremote");
         if (!devId.empty()) doc.root().set("deviceId", devId);
+        if (const std::string clientId = settings::loadOrCreateClientId(); !clientId.empty())
+            doc.root().set("clientId", clientId);
         doc.root().set("name", deviceName())
                   .set("deviceType", deviceType())
                   .set("viewing", viewing);
@@ -268,6 +270,9 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
 
         if (const std::string devId = settings::loadOrCreateDeviceId(); !devId.empty()) {
             payload.set("deviceId", devId);
+        }
+        if (const std::string clientId = settings::loadOrCreateClientId(); !clientId.empty()) {
+            payload.set("clientId", clientId);
         }
         payload.set("name", deviceName())
                .set("platform", "windows")

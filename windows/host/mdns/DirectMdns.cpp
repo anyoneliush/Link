@@ -5,6 +5,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 
@@ -135,14 +136,16 @@ std::vector<std::pair<std::string, std::string>> buildDirectMdnsTxtProperties(
     const std::string& displayName,
     const std::string& hostIP,
     uint16_t port,
-    const std::string& scheme) {
+    const std::string& scheme,
+    const std::vector<std::string>& addresses,
+    const std::string& clientID) {
     std::string name = trimAscii(displayName);
     if (name.empty()) name = "Windows";
     std::string proto = trimAscii(scheme);
     if (proto.empty()) proto = "http";
 
     std::vector<std::pair<std::string, std::string>> props;
-    props.reserve(5);
+    props.reserve(8);
     props.emplace_back("name", std::move(name));
     props.emplace_back("os", "Windows");
     std::string ip = trimAscii(hostIP);
@@ -151,6 +154,32 @@ std::vector<std::pair<std::string, std::string>> buildDirectMdnsTxtProperties(
     }
     props.emplace_back("port", std::to_string(port));
     props.emplace_back("scheme", std::move(proto));
+    std::vector<std::string> validAddresses;
+    for (const auto& raw : addresses) {
+        std::string ip2 = trimAscii(raw);
+        in_addr parsed{};
+        if (ip2.empty() || InetPtonA(AF_INET, ip2.c_str(), &parsed) != 1) continue;
+        if (std::find(validAddresses.begin(), validAddresses.end(), ip2) == validAddresses.end())
+            validAddresses.push_back(std::move(ip2));
+    }
+    if (!validAddresses.empty()) {
+        std::string joined;
+        for (size_t i = 0; i < validAddresses.size(); ++i) {
+            if (i) joined.push_back(',');
+            joined += validAddresses[i];
+        }
+        props.emplace_back("addresses", std::move(joined));
+        if (port > 0) {
+            std::string ports;
+            for (size_t i = 0; i < validAddresses.size(); ++i) {
+                if (i) ports.push_back(',');
+                ports += validAddresses[i] + ":" + std::to_string(port);
+            }
+            props.emplace_back("ports", std::move(ports));
+        }
+    }
+    std::string id = trimAscii(clientID);
+    if (!id.empty()) props.emplace_back("id", std::move(id));
     return props;
 }
 
@@ -170,6 +199,8 @@ struct DirectMdnsAdvertiser::Impl {
     std::string activeHostIP;
     uint16_t activePort = 0;
     std::string activeScheme;
+    std::vector<std::string> activeAddresses;
+    std::string activeClientID;
 
     bool ensureLoadedLocked() {
         if (fnRegister && fnRegisterCancel && fnDeRegister && fnFreeInstance) return true;
@@ -228,6 +259,8 @@ struct DirectMdnsAdvertiser::Impl {
         activeHostIP.clear();
         activePort = 0;
         activeScheme.clear();
+        activeAddresses.clear();
+        activeClientID.clear();
         deregisterRegLocked(std::move(reg));
     }
 
@@ -243,18 +276,23 @@ DirectMdnsAdvertiser::~DirectMdnsAdvertiser() = default;
 bool DirectMdnsAdvertiser::start(const std::string& displayName,
                                  const std::string& hostIP,
                                  uint16_t port,
-                                 const std::string& scheme) {
+                                 const std::string& scheme,
+                                 const std::vector<std::string>& addresses,
+                                 const std::string& clientID) {
     if (port == 0) return false;
     std::string trimmedName = trimAscii(displayName);
     std::string trimmedIP = trimAscii(hostIP);
     std::string trimmedScheme = trimAscii(scheme);
+    std::string trimmedClientID = trimAscii(clientID);
 
     std::lock_guard lock(impl_->mu);
     if (impl_->advertising &&
         impl_->activeName == trimmedName &&
         impl_->activeHostIP == trimmedIP &&
         impl_->activePort == port &&
-        impl_->activeScheme == trimmedScheme) {
+        impl_->activeScheme == trimmedScheme &&
+        impl_->activeAddresses == addresses &&
+        impl_->activeClientID == trimmedClientID) {
         return true;
     }
     impl_->deregisterLocked();
@@ -264,7 +302,8 @@ bool DirectMdnsAdvertiser::start(const std::string& displayName,
     reg->instanceName = buildDirectMdnsInstanceName(displayName);
     reg->hostName = localHostFqdn();
 
-    auto props = buildDirectMdnsTxtProperties(displayName, trimmedIP, port, trimmedScheme);
+    auto props = buildDirectMdnsTxtProperties(displayName, trimmedIP, port, trimmedScheme, addresses,
+                                               trimmedClientID);
     reg->keyStorage.reserve(props.size());
     reg->valStorage.reserve(props.size());
     reg->keyPtrs.reserve(props.size());
@@ -325,6 +364,8 @@ bool DirectMdnsAdvertiser::start(const std::string& displayName,
             impl_->activeHostIP = std::move(trimmedIP);
             impl_->activePort = port;
             impl_->activeScheme = std::move(trimmedScheme);
+            impl_->activeAddresses = addresses;
+            impl_->activeClientID = std::move(trimmedClientID);
             return true;
         }
         if (impl_->fnRegisterCancel) {
@@ -351,6 +392,8 @@ bool DirectMdnsAdvertiser::start(const std::string& displayName,
         impl_->activeHostIP = std::move(trimmedIP);
         impl_->activePort = port;
         impl_->activeScheme = std::move(trimmedScheme);
+        impl_->activeAddresses = addresses;
+        impl_->activeClientID = std::move(trimmedClientID);
         return true;
     }
     return false;

@@ -14,6 +14,8 @@ inline constexpr size_t kLocalKeyHexLen = kLocalKeyBytes * 2;
 
 bool isValidDeviceId(std::string_view id);
 std::string loadOrCreateDeviceId();
+bool isValidClientId(std::string_view id);
+std::string loadOrCreateClientId();
 
 // Thread-safe read of %LOCALAPPDATA%\TailRemote\settings.json (returns {} on missing/corrupt).
 JsonDoc read();

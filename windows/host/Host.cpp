@@ -118,7 +118,11 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         if (directOn && directServer && boundDirectPort > 0) {
             auto ifaces = listDirectInterfaces();
             std::string hostIP = ifaces.empty() ? std::string{} : ifaces.front().address;
-            directMdns.start(deviceName(), hostIP, boundDirectPort, "http");
+            std::vector<std::string> addresses;
+            addresses.reserve(ifaces.size());
+            for (const auto& iface : ifaces) addresses.push_back(iface.address);
+            const std::string clientId = settings::loadOrCreateClientId();
+            directMdns.start(deviceName(), hostIP, boundDirectPort, "http", addresses, clientId);
             return;
         }
         directMdns.stop();
