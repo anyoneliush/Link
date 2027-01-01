@@ -768,7 +768,8 @@ void settingsOpen() {
     settingsUi.layout = {};
     settingsUi.trackingMouse = false;
 
-    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kSettingsClass, kSettingsTitle, WS_POPUP,
+    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kSettingsClass, kSettingsTitle,
+                                WS_POPUP | WS_CLIPCHILDREN,
                                 0, 0, px(360), px(100), mainWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!hwnd) return;
     settingsUi.window = hwnd;

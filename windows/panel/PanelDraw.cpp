@@ -166,6 +166,9 @@ static void drawControl(int id) {
                 const float mod = avail / float(n);
                 const float qx = (float(bw) - avail) * 0.5f;
                 const float qy = (float(bh) - avail) * 0.5f;
+                const float blankCorner = 2.5f * mod;
+                const float blankLeft = qx + avail - blankCorner;
+                const float blankTop = qy + avail - blankCorner;
                 auto blk = makeBrush(RGB(18, 20, 24));
                 const bool customFinders = (n >= 21);
                 auto isFinder = [n](int x, int y) {
@@ -190,9 +193,14 @@ static void drawControl(int id) {
                         if (customFinders && isFinder(i, j))
                             continue;
                         if (qrToDraw->getModule(i, j)) {
+                            const float ml = qx + float(i) * mod - pad;
+                            const float mt = qy + float(j) * mod - pad;
+                            const float mr = qx + float(i + 1) * mod + pad;
+                            const float mb = qy + float(j + 1) * mod + pad;
+                            if (mr > blankLeft && mb > blankTop)
+                                continue;
                             rt->FillRectangle(
-                                D2D1::RectF(qx + float(i) * mod - pad, qy + float(j) * mod - pad,
-                                            qx + float(i + 1) * mod + pad, qy + float(j + 1) * mod + pad),
+                                D2D1::RectF(ml, mt, mr, mb),
                                 blk.Get());
                         }
                     }
