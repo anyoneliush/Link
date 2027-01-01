@@ -445,6 +445,7 @@ void openVddDialog() {
 // --- Software Update ---
 
 void startUpdateCheck(bool manual) {
+    if constexpr (tv::updater::kTemporarilyDisabled) return;
     static ULONGLONG lastCheckedAtMs = 0;
     const ULONGLONG now = GetTickCount64();
     if (!manual && lastCheckedAtMs && now - lastCheckedAtMs < 300000) return;
@@ -486,6 +487,7 @@ void startUpdateCheck(bool manual) {
 }
 
 void promptAvailableUpdate() {
+    if constexpr (tv::updater::kTemporarilyDisabled) return;
     if (dialogs.updatePromptOpen || dialogs.updateApplyBusy || model.updateState != "available")
         return;
     dialogs.updatePromptOpen = true;
@@ -532,6 +534,7 @@ void promptAvailableUpdate() {
 }
 
 void startUpdateInstall() {
+    if constexpr (tv::updater::kTemporarilyDisabled) return;
     if (dialogs.updateApplyBusy) return;
     dialogs.updateApplyBusy = true;
     model.updateState = "downloading";

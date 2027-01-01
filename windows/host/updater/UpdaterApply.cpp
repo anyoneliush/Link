@@ -448,6 +448,11 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
                                    unsigned long panelPid,
                                    const std::function<void(ApplyStage)>& onStage,
                                    const std::function<void(double)>& onProgress) {
+    if constexpr (kTemporarilyDisabled) {
+        ApplyResult disabled;
+        disabled.error = kTemporarilyDisabledMessage;
+        return disabled;
+    }
     ApplyResult res;
     if (info.urls.empty() || !detail::isValidSha256Hex(info.sha256)) {
         res.error = "Invalid update metadata";
@@ -603,6 +608,7 @@ ApplyResult downloadAndApplyUpdate(const UpdateInfo& info,
 }
 
 int runApplyUpdate(const std::vector<std::wstring>& args) {
+    if constexpr (kTemporarilyDisabled) return 1;
     // args: ["--apply-update", sourceDir, targetDir, relaunchPanel, panelPid]
     if (args.size() < 5) return 1;
     std::wstring sourceDir = args[1];

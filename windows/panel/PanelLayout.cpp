@@ -333,7 +333,8 @@ void render(bool forceLayout) {
     }
 
     set(FooterVersion, L"v" + tv::i18n::toWide(tv::updater::currentVersion()));
-    const bool nextFooterIcon = dialogs.updateApplyBusy || model.updateState != "idle";
+    const bool nextFooterIcon = !tv::updater::kTemporarilyDisabled &&
+        (dialogs.updateApplyBusy || model.updateState != "idle");
     if (!c.initialized || nextFooterIcon != c.footerIcon) {
         c.footerIcon = nextFooterIcon;
         c.updateState = model.updateState;
@@ -367,6 +368,7 @@ void render(bool forceLayout) {
     } else {
         footerTip = T(tv::i18n::Key::UpdateCheckMenu);
     }
+    if constexpr (tv::updater::kTemporarilyDisabled) footerTip.clear();
     if (!c.initialized || footerTip != c.footerTooltip) {
         c.footerTooltip = footerTip;
         updateTooltipText(FooterVersion, footerTip);
@@ -374,6 +376,7 @@ void render(bool forceLayout) {
 
     enableIfChanged(Login, model.reachable && !settingsBusy);
     enableIfChanged(RemoteUnlock, !serviceBusy);
+    enableIfChanged(FooterVersion, !tv::updater::kTemporarilyDisabled);
     if (!c.initialized || model.login != c.login) {
         c.login = model.login;
         invalidateControl(Login);

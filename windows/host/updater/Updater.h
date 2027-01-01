@@ -9,6 +9,12 @@ namespace tv::updater {
 
 inline constexpr const wchar_t* kManifestUrl = L"https://updates.tailremote.com/latest.json";
 
+// Fork-local kill switch: upstream's manifest currently advertises the
+// original TailRemote app. Leave this true until Link has its own update feed.
+inline constexpr bool kTemporarilyDisabled = true;
+inline constexpr char kTemporarilyDisabledMessage[] =
+    "Updates are temporarily disabled in this build.";
+
 struct UpdateInfo {
     std::string version;
     std::string notes; // localized for requested language, fallback to English notes

@@ -389,7 +389,9 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
             std::lock_guard lock(trayUpdateMutex);
             cachedUpdate = trayUpdateState;
         }
-        std::wstring updateLabel = trayUpdateLabel(lang, cachedUpdate);
+        std::wstring updateLabel;
+        if constexpr (!tv::updater::kTemporarilyDisabled)
+            updateLabel = trayUpdateLabel(lang, cachedUpdate);
         HMENU menu = CreatePopupMenu();
         AppendMenuW(menu, MF_STRING, 1, tv::i18n::tr(lang, tv::i18n::Key::TrayOpen).c_str());
         if (!updateLabel.empty()) {

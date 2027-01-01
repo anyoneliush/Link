@@ -2,6 +2,8 @@
 
 Install via the single-file `Link-<version>-windows-x64-setup.exe` installer (or extract the portable `.zip` and run `Link.exe` in the signed-in desktop session). The `lk.exe` CLI manages the host from a terminal. Connect clients over a trusted LAN or an encrypted VPN / private overlay and share one of the Direct Network addresses shown in the panel. The native Win32 panel uses the Windows system libraries. The tray menu opens the panel or quits the host.
 
+Self-update is temporarily disabled in this fork: the upstream update manifest still advertises the original TailRemote app. Background checks, `lk update`, the update API, and the panel/tray update controls are all blocked until Link has its own feed.
+
 ## Command-line build
 
 Use PowerShell, CMake 3.24+, Visual Studio 2022 C++ Build Tools with the target architecture and a recent Windows 10/11 SDK. The IDE is optional. The build script verifies downloaded SDKs and headers and writes intermediate files under `LocalAppData/LinkBuild`.

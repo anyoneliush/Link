@@ -362,6 +362,9 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
     });
     srv.Post("/api/update/check", [&, isDirect](const Req& r, Res& res) {
         if (isDirect || !local(r)) return replyError(res, "Local access required.", 403);
+        if constexpr (updater::kTemporarilyDisabled) {
+            return replyError(res, updater::kTemporarilyDisabledMessage, 403);
+        }
         bool manual = true;
         if (!r.body.empty()) {
             auto bodyDoc = JsonDoc::parse(r.body);
@@ -377,6 +380,9 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         reply(res, doc);
     });
     srv.Post("/api/update/install", [&, isDirect](const Req& r, Res& res) {
+        if constexpr (updater::kTemporarilyDisabled) {
+            return replyError(res, updater::kTemporarilyDisabledMessage, 403);
+        }
         const bool hostLocal = !isDirect && local(r);
         bool relaunchPanel = false;
         unsigned long panelPid = 0;

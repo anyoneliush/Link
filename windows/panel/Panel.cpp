@@ -37,7 +37,7 @@ static int hitControl(POINT pt) {
     for (int id : {WinMinBtn, WinCloseBtn, DirToggle, DirPortPill, DirAddrCombo, DirCopyBtn, DirResetBtn,
                    DirCopyAiBtn, FooterVersion, RemoteUnlock, Login}) {
         const auto &c = controls[id];
-        if (!c.visible || !PtInRect(&c.rect, pt)) continue;
+        if (!c.visible || !c.enabled || !PtInRect(&c.rect, pt)) continue;
         if (c.scrollable && (pt.y < px(kHeaderH) || pt.y >= px(height - kFooterH))) continue;
         if (c.scrollable && pt.y >= pxf(82 + currentCardH) - scrollY) continue;
         return id;
@@ -60,6 +60,7 @@ static LRESULT onCreate(HWND w) {
     tooltipHwnd = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP,
                                   0, 0, 0, 0, w, nullptr, GetModuleHandleW(nullptr), nullptr);
     for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirResetBtn), int(FooterVersion)}) {
+        if (id == FooterVersion && tv::updater::kTemporarilyDisabled) continue;
         TOOLINFOW tool{sizeof tool};
         tool.uFlags = TTF_SUBCLASS;
         tool.hwnd = w;

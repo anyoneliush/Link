@@ -155,6 +155,10 @@ CheckResult checkForUpdates(const std::string& resolvedLang, bool manual,
                             const std::wstring& manifestUrlOverride) {
     CheckResult res;
     res.currentVersion = currentVersion();
+    if constexpr (kTemporarilyDisabled) {
+        res.error = kTemporarilyDisabledMessage;
+        return res;
+    }
 
     std::string body, err;
     const std::wstring url = manifestUrlOverride.empty() ? std::wstring(kManifestUrl) : manifestUrlOverride;
@@ -331,12 +335,18 @@ void RemoteManager::setOnStateChanged(StateCallback cb) {
 }
 
 RemoteSnapshot RemoteManager::snapshot() const {
+    if constexpr (kTemporarilyDisabled) {
+        RemoteSnapshot disabled;
+        disabled.current = currentVersion();
+        return disabled;
+    }
     std::lock_guard lock(impl_->mutex);
     return impl_->snapshotLocked();
 }
 
 void RemoteManager::checkIfStale(const std::string& resolvedLang, const std::string& skippedVersion,
                                  uint64_t minIntervalMs) {
+    if constexpr (kTemporarilyDisabled) return;
     {
         std::lock_guard lock(impl_->mutex);
         const ULONGLONG now = GetTickCount64();
@@ -348,6 +358,7 @@ void RemoteManager::checkIfStale(const std::string& resolvedLang, const std::str
 }
 
 void RemoteManager::checkAsync(const std::string& resolvedLang, const std::string& skippedVersion) {
+    if constexpr (kTemporarilyDisabled) return;
     {
         std::lock_guard lock(impl_->mutex);
         if (impl_->checking || impl_->installPending ||
@@ -405,6 +416,12 @@ void RemoteManager::checkAsync(const std::string& resolvedLang, const std::strin
 
 CheckResult RemoteManager::checkNow(const std::string& resolvedLang, bool manual,
                                     const std::string& skippedVersion) {
+    if constexpr (kTemporarilyDisabled) {
+        CheckResult disabled;
+        disabled.currentVersion = currentVersion();
+        disabled.error = kTemporarilyDisabledMessage;
+        return disabled;
+    }
     {
         std::unique_lock lock(impl_->mutex);
         impl_->callbackCv.wait(lock, [&] { return !impl_->checking; });
@@ -453,6 +470,7 @@ CheckResult RemoteManager::checkNow(const std::string& resolvedLang, bool manual
 bool RemoteManager::installAvailable(bool relaunchPanel,
                                      unsigned long panelPid,
                                      const std::string& manualRefreshLang) {
+    if constexpr (kTemporarilyDisabled) return false;
     std::string refreshLanguage;
     RemoteSnapshot pending;
     {

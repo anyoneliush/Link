@@ -6,6 +6,7 @@
 #include "SettingsStore.h"
 #include "HostInfo.h"
 #include "WakeOnLAN.h"
+#include "updater/Updater.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <winhttp.h>
@@ -102,6 +103,8 @@ void printHelp() {
 }
 
 int runUpdate() {
+    if constexpr (tv::updater::kTemporarilyDisabled)
+        return fail(tv::updater::kTemporarilyDisabledMessage);
     auto checkRes = localApi(L"POST", L"/api/update/check", R"({"manual":true})", 15000);
     if (checkRes.status == 0) {
         if (isHostNotRunningError(checkRes.winHttpError)) {

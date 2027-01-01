@@ -235,6 +235,7 @@ void activate(int id) {
         return;
     }
     case FooterVersion: {
+        if constexpr (tv::updater::kTemporarilyDisabled) return;
         const bool isInFlight = dialogs.updateApplyBusy || model.updateState == "downloading" ||
                                 model.updateState == "verifying" || model.updateState == "installing";
         if (isInFlight) return;
