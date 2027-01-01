@@ -722,7 +722,7 @@ LRESULT CALLBACK settingsWndProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             }
             break;
         case WM_CTLCOLOREDIT:
-            if ((HWND)l == settingsUi.edit) {
+            if ((HWND)b == settingsUi.edit) {
                 settingsSyncFieldBrush();
                 SetBkColor(HDC(a), settingsFieldColor());
                 SetTextColor(HDC(a), theme.ink);
