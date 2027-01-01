@@ -1,7 +1,4 @@
 #include "Encoder.h"
-#if defined(__MINGW32__)
-#include <icodecapi.h>
-#endif
 #include <codecapi.h>
 #include <d3d10.h>
 #include <d3d11.h>
@@ -23,6 +20,10 @@
 
 namespace tv {
 namespace {
+
+constexpr GUID kIcodecApiIid{
+    0x901db4c7, 0x31ce, 0x41a2,
+    {0x85, 0xdc, 0x8f, 0xa0, 0xbf, 0x41, 0xb8, 0xda}};
 
 bool formatHrErr(HRESULT hr, const char* op, std::string* err) {
     if (SUCCEEDED(hr)) return true;
@@ -364,7 +365,12 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
         }
     }
 
-    st_->mft.As(&codecApi_);
+    codecApi_.Reset();
+    ICodecAPI* rawCodecApi = nullptr;
+    if (SUCCEEDED(st_->mft->QueryInterface(kIcodecApiIid,
+                                           reinterpret_cast<void**>(&rawCodecApi)))) {
+        codecApi_.Attach(rawCodecApi);
+    }
     const UINT32 rcMode = (vbrRateControl_ || nvencVbr_)
         ? eAVEncCommonRateControlMode_PeakConstrainedVBR
         : eAVEncCommonRateControlMode_CBR;
