@@ -222,7 +222,7 @@ void settingsSyncPortEdit(bool force) {
     const std::wstring text = std::to_wstring(model.directPort);
     if (getText(settingsUi.edit) != text) {
         SetWindowTextW(settingsUi.edit, text.c_str());
-        if (force) SendMessageW(settingsUi.edit, EM_SETSEL, 0, -1);
+        if (force) SendMessageW(settingsUi.edit, EM_SETSEL, (WPARAM)-1, (LPARAM)-1);
     }
 }
 
