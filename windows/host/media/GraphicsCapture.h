@@ -8,7 +8,11 @@
 #include <windows.graphics.capture.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.h>
+#if defined(__MINGW32__)
+#include "WinRtInteropCompat.h"
+#else
 #include <windows.graphics.directx.direct3d11.interop.h>
+#endif
 #include <atomic>
 #include <chrono>
 #include <cstdio>

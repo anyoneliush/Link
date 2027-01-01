@@ -11,6 +11,13 @@
 #include <algorithm>
 #include <cstdio>
 
+#if defined(__MINGW32__)
+#include "MfEnumCompat.h"
+#define TV_MFT_ENUM_ADAPTER_LUID kTvMftEnumAdapterLuid
+#else
+#define TV_MFT_ENUM_ADAPTER_LUID MFT_ENUM_ADAPTER_LUID
+#endif
+
 namespace tv {
 namespace {
 
@@ -262,7 +269,7 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
         if (!adapterInfo(encodeDevice, luid, vendorId, err)) return false;
         vbrRateControl_ = (vendorId == 0x8086);
         nvencVbr_ = (vendorId == 0x10DE);
-        if (!requireHr(enumAttrs->SetBlob(MFT_ENUM_ADAPTER_LUID, reinterpret_cast<const UINT8*>(&luid), sizeof(luid)),
+        if (!requireHr(enumAttrs->SetBlob(TV_MFT_ENUM_ADAPTER_LUID, reinterpret_cast<const UINT8*>(&luid), sizeof(luid)),
                        "Set adapter LUID", err))
             return false;
         if (!requireHr(MFTEnum2(MFT_CATEGORY_VIDEO_ENCODER,
