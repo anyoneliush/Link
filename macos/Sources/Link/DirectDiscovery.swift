@@ -39,7 +39,11 @@ final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDe
     static func discover(timeout: TimeInterval = 2.5) -> [DiscoveredLinkHost] {
         let browser = DirectHostBrowser()
         browser.timeout = max(0.2, timeout)
-        return browser.run()
+        let raw = DirectRawMdnsBrowser(timeout: browser.timeout)
+        raw.start()
+        let bonjour = browser.run()
+        let rawResults = raw.finish()
+        return Self.deduplicatedSorted(bonjour + rawResults)
     }
 
     private func run() -> [DiscoveredLinkHost] {
@@ -59,6 +63,10 @@ final class DirectHostBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDe
         }
         for browser in browsers { browser.stop() }
         for service in resolving { service.stop() }
+        return Self.deduplicatedSorted(results)
+    }
+
+    private static func deduplicatedSorted(_ results: [DiscoveredLinkHost]) -> [DiscoveredLinkHost] {
         var unique: [String: DiscoveredLinkHost] = [:]
         for item in results {
             let key = "\(item.name.lowercased())|\(item.host.lowercased())|\(item.port)"
