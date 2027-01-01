@@ -37,6 +37,8 @@ Requires CMake 3.24+ and Visual Studio 2022 Build Tools. See [windows/README.md]
 
 Outputs include `Link.exe`, `lk.exe`, `LinkSetup.exe`, and `dist/Link-<version>-windows-x64*.{zip,exe}`.
 
+For an unsigned MinGW-w64 cross build on macOS without a Windows VM, run `./windows/release-mingw.sh` (or `./windows/build-mingw.sh` for binaries only). See [windows/README.md](../windows/README.md). The native MSVC build remains the signed release path.
+
 ### Linux (Wayland)
 
 See [linux/README.md](../linux/README.md). Install build dependencies with CMake/Ninja, Wayland, DRM, PipeWire, OpenSSL, PAM, and the optional portal/EIS libraries, then:

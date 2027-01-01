@@ -26,3 +26,16 @@ ctest --test-dir "$env:LOCALAPPDATA\LinkBuild\build-x64" -C Release --output-on-
 Pass `-HttpTests` to build `link-http-test.exe` for the raw TCP HTTP contract suite in `tests/windows/test_http_contract.py`.
 
 To run the native Win32 panel UI smoke test in an interactive Windows session, run `tests/gui/windows_ui_smoke.ps1`.
+
+## Cross-compiling on macOS (experimental, unsigned)
+
+With Homebrew `mingw-w64`, CMake, and Python 3 on macOS, the Windows x64 host can be cross-compiled without a Windows VM:
+
+```sh
+./windows/build-mingw.sh
+./windows/release-mingw.sh
+```
+
+`build-mingw.sh` builds Windows x64 Mbed TLS, compiles `Link.exe`, `lk.exe`, and `LinkSetup.exe` into `~/Library/Caches/LinkWindowsBuild/build-x64`, and copies the original Web assets. `release-mingw.sh` also creates `dist/Link-2.0.0-windows-x64.zip`, `dist/Link-2.0.0-windows-x64-setup.exe`, and `SHA256SUMS.txt`. Override the version, cache, or output with `--version`, `--cache`, and `--output-dir`.
+
+The cross build links libgcc/libstdc++ statically and applies a cached compatibility copy of MinGW's `windows.foundation.h` (MinGW-w64 14 duplicates the `IReference<unsigned char>` specialization) plus small WinRT/Media Foundation compatibility headers. The resulting `Link.exe` is larger than the MSVC build. It is unsigned, and runtime behavior still needs validation on a real Windows machine; tests and the native release/signing flow remain Windows/MSVC-only.
