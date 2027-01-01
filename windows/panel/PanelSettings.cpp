@@ -237,7 +237,7 @@ void settingsUpdateEditPosition() {
     const int x = f.left + px(8);
     const int y = f.top + (f.bottom - f.top - h) / 2;
     const int w = std::max(1, int(f.right - f.left) - px(16));
-    SetWindowPos(settingsUi.edit, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    MoveWindow(settingsUi.edit, x, y, w, h, TRUE);
     ShowWindow(settingsUi.edit, SW_SHOWNOACTIVATE);
 }
 
@@ -777,7 +777,7 @@ void settingsOpen() {
     settingsUi.editFont = CreateFontW(-px(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_NATURAL_QUALITY,
                                       DEFAULT_PITCH, L"Consolas");
-    settingsUi.edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP,
+    settingsUi.edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP,
                                       0, 0, 1, 1, hwnd, (HMENU)(INT_PTR)kSettingsPortEditId,
                                       GetModuleHandleW(nullptr), nullptr);
     if (settingsUi.edit) {
@@ -788,6 +788,9 @@ void settingsOpen() {
     settingsSyncPortEdit(true);
     settingsRelayout();
     ShowWindow(hwnd, SW_SHOWNORMAL);
+    settingsUpdateEditPosition();
+    if (settingsUi.edit)
+        RedrawWindow(settingsUi.edit, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW);
     SetForegroundWindow(hwnd);
     SetFocus(hwnd);
     settingsUi.shown = true;
