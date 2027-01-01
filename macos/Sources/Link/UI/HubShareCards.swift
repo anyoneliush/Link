@@ -54,6 +54,24 @@ enum QRCodeImage {
 
         cgCtx.setAllowsAntialiasing(true)
         cgCtx.setShouldAntialias(true)
+        // Finder patterns round the three outer corners; mirror that curvature on
+        // the data-only bottom-right corner so the QR badge has a consistent outline.
+        let cornerRadius = 2.5 * m
+        let outline = CGMutablePath()
+        outline.move(to: CGPoint(x: 0, y: 0))
+        outline.addLine(to: CGPoint(x: canvasSize - cornerRadius, y: 0))
+        outline.addArc(
+            center: CGPoint(x: canvasSize - cornerRadius, y: cornerRadius),
+            radius: cornerRadius,
+            startAngle: -.pi / 2,
+            endAngle: 0,
+            clockwise: false
+        )
+        outline.addLine(to: CGPoint(x: canvasSize, y: canvasSize))
+        outline.addLine(to: CGPoint(x: 0, y: canvasSize))
+        outline.closeSubpath()
+        cgCtx.addPath(outline)
+        cgCtx.clip()
         let fg = CGColor(srgbRed: 0.11, green: 0.11, blue: 0.13, alpha: 1.0)
         cgCtx.setFillColor(fg)
         cgCtx.setStrokeColor(fg)
